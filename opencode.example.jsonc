@@ -10,7 +10,7 @@
       "package": "file:///C:/path/to/Deepbrid-OpenCode/src/index.ts",
       "models": {
         "gpt-6.1-sol": {
-          "name": "GPT-6.1 Sol",
+          "name": "Deepbrid GPT-6.1 Sol",
           "modelID": "gpt-6.1-sol",
           "type": "chat",
           "limit": { "context": 128000, "output": 16384 },
@@ -22,15 +22,15 @@
             "reasoning": { "supported": true }
           }
         },
-        "gpt-6-luna": { "name": "GPT-6 Luna", "modelID": "gpt-6-luna", "type": "chat" },
+        "gpt-6-luna": { "name": "Deepbrid GPT-6 Luna", "modelID": "gpt-6-luna", "type": "chat" },
         "grok-4.7": {
-          "name": "Grok 4.7",
+          "name": "Deepbrid Grok 4.7",
           "modelID": "grok-4.7",
           "type": "chat",
           "capabilities": { "reasoning": { "supported": false } }
         },
-        "gemini-3.8-flash": { "name": "Gemini 3.8 Flash", "modelID": "gemini-3.8-flash", "type": "chat" },
-        "gemini-4-argon": { "name": "Gemini 4 Argon", "modelID": "gemini-4-argon", "type": "chat" }
+        "gemini-3.8-flash": { "name": "Deepbrid Gemini 3.8 Flash", "modelID": "gemini-3.8-flash", "type": "chat" },
+        "gemini-4-argon": { "name": "Deepbrid Gemini 4 Argon", "modelID": "gemini-4-argon", "type": "chat" }
       }
     }
   },

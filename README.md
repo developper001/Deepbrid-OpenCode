@@ -5,6 +5,7 @@ OpenCode V2 provider for Deepbrid AI Chat: chat, emulated tool calling, conversa
 ![VS Code Deepbrid Models](screens/VSCodeDeepbridModels.png)
 ![OpenCode AI Models CLI](screens/OpenCodeAiModelsCli.png)
 ![VS Code Deepbrid Terminal Commands](screens/VSCodeDeepbridTerminalCommands.png)
+![VS Code Deepbrid Chrome MCP](screens/ChromeMCP.png)
 ![Gemini 4 Argon](screens/Gemini4Argon.png)
 ![VS Code Deepbrid Internet](screens/VSCodeDeepbridInternet.png)
 
@@ -61,7 +62,7 @@ Minimal provider entry:
       "package": "opencode-deepbrid-provider",
       "models": {
         "gpt-6.1-sol": {
-          "name": "GPT-6.1 Sol",
+          "name": "Deepbrid GPT-6.1 Sol",
           "modelID": "gpt-6.1-sol",
           "type": "chat",
           "limit": { "context": 128000, "output": 16384 },
