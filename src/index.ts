@@ -652,7 +652,7 @@ const DeepbridProtocol = Protocol.make<Record<string, unknown>, string, string, 
   body: {
     schema: Schema.Any,
     from: (request: any) => {
-      const tools = flattenTools(request?.tools ?? []);
+            const tools = flattenTools(request?.tools ?? []);
       const messages = Array.isArray(request?.messages) ? request.messages : [];
       const key = conversationKey(request);
       const stored = conversationStore.get(key);

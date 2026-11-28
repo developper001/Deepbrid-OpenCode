@@ -5,6 +5,7 @@ OpenCode V2 provider for Deepbrid AI Chat: chat, emulated tool calling, conversa
 ![VS Code Deepbrid Models](screens/VSCodeDeepbridModels.png)
 ![OpenCode AI Models CLI](screens/OpenCodeAiModelsCli.png)
 ![VS Code Deepbrid Terminal Commands](screens/VSCodeDeepbridTerminalCommands.png)
+![VS Code Deepbrid Chrome MCP](screens/ChromeMCP.png)
 ![Gemini 4 Argon](screens/Gemini4Argon.png)
 ![VS Code Deepbrid Internet](screens/VSCodeDeepbridInternet.png)
 
@@ -61,7 +62,7 @@ Minimal provider entry:
       "package": "opencode-deepbrid-provider",
       "models": {
         "gpt-6.1-sol": {
-          "name": "GPT-6.1 Sol",
+          "name": "Deepbrid GPT-6.1 Sol",
           "modelID": "gpt-6.1-sol",
           "type": "chat",
           "limit": { "context": 128000, "output": 16384 },
@@ -121,7 +122,15 @@ Failures are mapped to typed OpenCode errors: rate limits, quota/premium, authen
 - OpenCode `webfetch` works without an API key.
 - OpenCode `websearch` needs a configured provider and API key.
 
-## Session recovery
+## MCP servers
+
+OpenCode MCP tools are available to Deepbrid through the built-in `execute` tool. With the default Code Mode, ask Deepbrid to call tools such as:
+
+```json
+{"opencode_tool":{"name":"execute","input":{"code":"const pages = await tools['chrome-devtools'].list_pages({}); return pages;"}}}
+```
+
+Set an MCP server's `codemode` to `false` if you want its tools exposed directly, and allow the relevant tool names in `permissions`. Tool results are truncated to the configured limits.
 
 OpenCode sessions are per project directory. Use export/import or `tools.opencode.session.move` to move sessions between directories.
 
