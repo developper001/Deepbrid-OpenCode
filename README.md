@@ -90,6 +90,12 @@ Global file used:
 ~/.config/opencode/opencode.jsonc
 ```
 
+An example is included as `opencode.example.jsonc`. Copy it to the global location and adjust the provider `package` value:
+
+```powershell
+Copy-Item .\opencode.example.jsonc $HOME\.config\opencode\opencode.jsonc
+```
+
 For local development, generate the provider file URL from the repository root:
 
 ```powershell
