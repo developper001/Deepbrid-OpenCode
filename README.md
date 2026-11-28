@@ -156,7 +156,7 @@ Set-Location C:\Users\l\Dev\Deepbrid-OpenCode
 opencode service status
 ```
 
-`tools/opencode-service-restart.ps1` starts a separate hidden `pwsh` process and runs `opencode service restart`. It returns immediately instead of blocking the current terminal. `opencode service status` should show `http://127.0.0.1:28894` or your configured service address. On Windows PowerShell 5.1, `pwsh` must be on `PATH`; otherwise change `pwsh` to `powershell`.
+`tools/opencode-service-restart.ps1` starts a separate hidden `pwsh` process and runs `opencode service restart`. It returns immediately instead of blocking the current terminal. It also inherits `DEEPBRID_API_KEY` from the User environment when it is not already set, so the restarted service keeps authenticating. Pass `-Wait` to block until the service responds (bounded by `-TimeoutSeconds`, default 90), and `-TimeoutSeconds N` to change the guard. `opencode service status` should show `http://127.0.0.1:28894` or your configured service address. On Windows PowerShell 5.1, `pwsh` must be on `PATH`; otherwise change `pwsh` to `powershell`.
 
 Only run `npm install` if `package.json` dependencies changed:
 
