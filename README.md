@@ -121,7 +121,15 @@ Failures are mapped to typed OpenCode errors: rate limits, quota/premium, authen
 - OpenCode `webfetch` works without an API key.
 - OpenCode `websearch` needs a configured provider and API key.
 
-## Session recovery
+## MCP servers
+
+OpenCode MCP tools are available to Deepbrid through the built-in `execute` tool. With the default Code Mode, ask Deepbrid to call tools such as:
+
+```json
+{"opencode_tool":{"name":"execute","input":{"code":"const pages = await tools['chrome-devtools'].list_pages({}); return pages;"}}}
+```
+
+Set an MCP server's `codemode` to `false` if you want its tools exposed directly, and allow the relevant tool names in `permissions`. Tool results are truncated to the configured limits.
 
 OpenCode sessions are per project directory. Use export/import or `tools.opencode.session.move` to move sessions between directories.
 

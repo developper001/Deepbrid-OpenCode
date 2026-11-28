@@ -38,4 +38,14 @@
   "permissions": [
     { "action": "*", "resource": "*", "effect": "allow" }
   ]
+  // Optional MCP server. Keep codemode false to expose its tools directly.
+  // "mcp": {
+  //   "servers": {
+  //     "chrome-devtools": {
+  //       "type": "local",
+  //       "command": ["npx", "chrome-devtools-mcp"],
+  //       "codemode": false
+  //     }
+  //   }
+  // }
 }
