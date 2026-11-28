@@ -7,21 +7,21 @@ This repo is being prepared to publish **`opencode-deepbrid-provider`**, a share
 The working local provider currently lives at:
 
 ```text
-C:\Users\l\.config\opencode\providers\opencode-deepbrid-provider
+~/.config/opencode/providers/opencode-deepbrid-provider
 ```
 
 Important files:
 
 ```text
-C:\Users\l\.config\opencode\providers\opencode-deepbrid-provider\package.json
-C:\Users\l\.config\opencode\providers\opencode-deepbrid-provider\index.ts
-C:\Users\l\.config\opencode\opencode.jsonc
+~/.config/opencode/providers/opencode-deepbrid-provider/package.json
+~/.config/opencode/providers/opencode-deepbrid-provider/index.ts
+~/.config/opencode/opencode.jsonc
 ```
 
 Target shareable repo:
 
 ```text
-C:\Users\l\Dev\Deepbrid-OpenCode
+Deepbrid-OpenCode/
 ```
 
 Provider README should be added at repo root or in `prompts/README.md`. This file is `prompts/README.md`.
@@ -86,10 +86,16 @@ AuthOptions.bearer(settings, ["DEEPBRID_API_KEY"])
 Global file used:
 
 ```text
-C:\Users\l\.config\opencode\opencode.jsonc
+~/.config/opencode/opencode.jsonc
 ```
 
-Local package reference currently used:
+For the original local provider layout described here, generate the package file URL with:
+
+```powershell
+node -e "console.log(require('node:url').pathToFileURL(require('node:path').join(require('node:os').homedir(), '.config', 'opencode', 'providers', 'opencode-deepbrid-provider', 'index.ts')).href)"
+```
+
+Replace the example `package` URL below with that output. Paths beginning with `~` in this document denote your home directory; do not assume JSON expands them. For the repository's current `src/index.ts` layout, use the root README instead.
 
 ```jsonc
 {
@@ -98,7 +104,7 @@ Local package reference currently used:
     "deepbrid": {
       "name": "Deepbrid",
       "env": ["DEEPBRID_API_KEY"],
-      "package": "file:///C:/Users/l/.config/opencode/providers/opencode-deepbrid-provider/index.ts",
+      "package": "file:///C:/path/to/opencode-deepbrid-provider/index.ts",
       "models": {
         "gpt-6.1-sol": { "name": "GPT-6.1 Sol" },
         "gpt-6-luna": { "name": "GPT-6 Luna" },
@@ -209,13 +215,13 @@ Chrome DevTools MCP is separate from model provider and web search.
 
 ## OpenCode session recovery
 
-Sessions are **per project directory**. `C:\Users\l\Dev\Deepbrid-OpenCode` is a new empty repo, so old sessions from `C:\Users\l\Dev\deepbrid-code` are not automatically shown.
+Sessions are **per project directory**. Sessions from a different checkout or an older project directory are not automatically shown in this repository.
 
 Check old directory:
 
 ```powershell
-# Run inside the old directory:
-Set-Location C:\Users\l\Dev\deepbrid-code
+# From this repository root, if the old project is a sibling directory:
+Set-Location ..\deepbrid-code
 opencode session list
 ```
 
@@ -231,10 +237,11 @@ Options:
 - Import into target directory:
 
   ```powershell
-  opencode session import session.json --directory C:\Users\l\Dev\Deepbrid-OpenCode
+  # Run from the target repository root; supply the exported file's actual path.
+  opencode session import ../deepbrid-code/session.json --directory .
   ```
 
-- Or move session using OpenCode Code Mode `tools.opencode.session.move({ sessionID: "ses_EXAMPLE", directory: "C:\\Users\\l\\Dev\\Deepbrid-OpenCode" })`. Omit `sessionID` to move current session.
+- Or move a session using OpenCode Code Mode `tools.opencode.session.move({ sessionID: "ses_EXAMPLE", directory: "../Deepbrid-OpenCode" })` when the target session is currently in the sibling old project directory. Relative paths are resolved against the target session's directory. Omit `sessionID` to move the current session.
 
 Export/import can lose or transform some data; `--sanitize` redacts sensitive transcript/file data. The provider README preserves important facts without moving the old session.
 

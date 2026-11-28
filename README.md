@@ -7,21 +7,21 @@ This repo is being prepared to publish **`opencode-deepbrid-provider`**, a share
 Provider package files:
 
 ```text
-C:\Users\l\Dev\Deepbrid-OpenCode\package.json
-C:\Users\l\Dev\Deepbrid-OpenCode\src\index.ts
-C:\Users\l\Dev\Deepbrid-OpenCode\README.md
+package.json
+src/index.ts
+README.md
 ```
 
 Global OpenCode config still lives separately:
 
 ```text
-C:\Users\l\.config\opencode\opencode.jsonc
+~/.config/opencode/opencode.jsonc
 ```
 
 The original local provider copy remains at:
 
 ```text
-C:\Users\l\.config\opencode\providers\opencode-deepbrid-provider
+~/.config/opencode/providers/opencode-deepbrid-provider
 ```
 
 Do not commit global OpenCode config containing secrets.
@@ -64,7 +64,7 @@ $env:DEEPBRID_API_KEY = "your-deepbrid-api-key"
 Then restart OpenCode / VS Code or restart the service:
 
 ```powershell
-Set-Location C:\Users\l\Dev\Deepbrid-OpenCode
+# Run from the repository root.
 & .\tools\opencode-service-restart.ps1
 ```
 
@@ -87,10 +87,16 @@ AuthOptions.bearer(settings, ["DEEPBRID_API_KEY"])
 Global file used:
 
 ```text
-C:\Users\l\.config\opencode\opencode.jsonc
+~/.config/opencode/opencode.jsonc
 ```
 
-Local package reference currently used:
+For local development, generate the provider file URL from the repository root:
+
+```powershell
+node -e "console.log(require('node:url').pathToFileURL(require('node:path').resolve('src/index.ts')).href)"
+```
+
+Replace the example `package` URL below with that output. The URL must point to your actual checkout; the example does not require a particular Windows username. Paths beginning with `~` elsewhere in this document denote your home directory, not literal JSON path expansion.
 
 ```jsonc
 {
@@ -99,7 +105,7 @@ Local package reference currently used:
     "deepbrid": {
       "name": "Deepbrid",
       "env": ["DEEPBRID_API_KEY"],
-      "package": "file:///C:/Users/l/Dev/Deepbrid-OpenCode/src/index.ts",
+      "package": "file:///C:/path/to/Deepbrid-OpenCode/src/index.ts",
       "models": {
         "gpt-6.1-sol": {
           "name": "GPT-6.1 Sol",
@@ -146,12 +152,12 @@ OpenCode V2 provider packages are loaded through `providers.<id>.package`. Provi
 
 ## Local development: reload `src`
 
-When `opencode.jsonc` uses `file:///C:/Users/l/Dev/Deepbrid-OpenCode/src/index.ts`, your edits in `C:\Users\l\Dev\Deepbrid-OpenCode\src` are used directly. No copy, `npm link`, or build step is needed.
+When `opencode.jsonc` uses the file URL generated above, your edits in the repository's `src/` directory are used directly. No copy, `npm link`, or build step is needed.
 
 After editing `src\index.ts`, run:
 
 ```powershell
-Set-Location C:\Users\l\Dev\Deepbrid-OpenCode
+# Run from the repository root.
 & .\tools\opencode-service-restart.ps1
 opencode service status
 ```
@@ -305,13 +311,13 @@ Chrome DevTools MCP is separate from model provider and web search.
 
 ## OpenCode session recovery
 
-Sessions are **per project directory**. `C:\Users\l\Dev\Deepbrid-OpenCode` is a new empty repo, so old sessions from `C:\Users\l\Dev\deepbrid-code` are not automatically shown.
+Sessions are **per project directory**. Sessions from a different checkout or an older project directory are not automatically shown in this repository.
 
 Check old directory:
 
 ```powershell
-# Run inside the old directory:
-Set-Location C:\Users\l\Dev\deepbrid-code
+# From this repository root, if the old project is a sibling directory:
+Set-Location ..\deepbrid-code
 opencode session list
 ```
 
@@ -327,10 +333,11 @@ Options:
 - Import into target directory:
 
   ```powershell
-  opencode session import session.json --directory C:\Users\l\Dev\Deepbrid-OpenCode
+  # Run from the target repository root; supply the exported file's actual path.
+  opencode session import ../deepbrid-code/session.json --directory .
   ```
 
-- Or move session using OpenCode Code Mode `tools.opencode.session.move({ sessionID: "ses_EXAMPLE", directory: "C:\\Users\\l\\Dev\\Deepbrid-OpenCode" })`. Omit `sessionID` to move current session.
+- Or move a session using OpenCode Code Mode `tools.opencode.session.move({ sessionID: "ses_EXAMPLE", directory: "../Deepbrid-OpenCode" })` when the target session is currently in the sibling old project directory. Relative paths are resolved against the target session's directory. Omit `sessionID` to move the current session.
 
 Export/import can lose or transform some data; `--sanitize` redacts sensitive transcript/file data. The provider README preserves important facts without moving the old session.
 
