@@ -101,11 +101,28 @@ Local package reference currently used:
       "env": ["DEEPBRID_API_KEY"],
       "package": "file:///C:/Users/l/Dev/Deepbrid-OpenCode/src/index.ts",
       "models": {
-        "gpt-6.1-sol": { "name": "GPT-6.1 Sol" },
-        "gpt-6-luna": { "name": "GPT-6 Luna" },
-        "grok-4.7": { "name": "Grok 4.7" },
-        "gemini-3.8-flash": { "name": "Gemini 3.8 Flash" },
-        "gemini-4-argon": { "name": "Gemini 4 Argon" }
+        "gpt-6.1-sol": {
+          "name": "GPT-6.1 Sol",
+          "modelID": "gpt-6.1-sol",
+          "type": "chat",
+          "limit": { "context": 128000, "output": 16384 },
+          "capabilities": {
+            "tools": true,
+            "input": ["text", "image"],
+            "output": ["text"],
+            "temperature": true,
+            "reasoning": { "supported": true }
+          }
+        },
+        "gpt-6-luna": { "name": "GPT-6 Luna", "modelID": "gpt-6-luna", "type": "chat" },
+        "grok-4.7": {
+          "name": "Grok 4.7",
+          "modelID": "grok-4.7",
+          "type": "chat",
+          "capabilities": { "reasoning": { "supported": false } }
+        },
+        "gemini-3.8-flash": { "name": "Gemini 3.8 Flash", "modelID": "gemini-3.8-flash", "type": "chat" },
+        "gemini-4-argon": { "name": "Gemini 4 Argon", "modelID": "gemini-4-argon", "type": "chat" }
       }
     }
   },
@@ -116,6 +133,8 @@ Local package reference currently used:
   ]
 }
 ```
+
+Model metadata is optional but recommended. Deepbrid does not publish context windows, so the `limit` values above are conservative defaults that keep OpenCode's compaction from building oversized requests. `capabilities.tools: true` is what enables the emulated tool protocol, and `reasoning.supported: false` tells OpenCode not to send reasoning controls to models that do not accept them. Keep `type: "chat"` so OpenCode treats the models as conversational.
 
 For a shareable npm package, replace `package` with:
 
@@ -178,6 +197,60 @@ Body sent:
 
 `use_web: true` enables **Deepbrid web search** for new conversations. `message` can also start with `/web` or `/no-web`, but `use_web` is what this adapter sets. `stream=false`, `Framing.document`, `temporary=false`. No `conversation_id` is persisted by the current adapter; full transcript is rebuilt and sent each request.
 
+The transcript includes OpenCode's system prompt, every text part, and prior `TOOL CALL` / `TOOL RESULT` parts. Tool schemas are rendered as compact type summaries instead of raw JSON Schema, which keeps the request small.
+
+## Error handling
+
+Deepbrid reports most failures in-band on HTTP 200 (`{"error": 400, "code": "...", "message": "..."}`), so the adapter maps them to typed `AIError` reasons instead of returning empty text:
+
+| Deepbrid `code` / text | OpenCode reason |
+| --- | --- |
+| `busy`, `rate_limit_exceeded`, `429` | `RateLimit` |
+| `not_premium`, `daily_limit`, quota/plan messages | `QuotaExceeded` |
+| `invalid_api_key`, `unauthorized`, `401`, `403` | `Authentication` |
+| `content_policy`, `safety`, `moderation`, `blocked` | `ContentPolicy` |
+| `missing_message`, `invalid_request`, `400`, `404`, model errors | `InvalidRequest` |
+| `context_length_exceeded`, token/payload limits | `InvalidRequest` with `context-overflow` or `payload-too-large` |
+| `server_error`, `500`, `502`, `503`, `504` | `ProviderInternal` |
+| Empty body, invalid JSON, non-JSON payload | `InvalidProviderOutput` |
+| HTML page (Cloudflare block, expired session) | `Authentication` |
+
+Retry hints are included in the error message. Non-2xx responses are already classified by the OpenCode HTTP transport. Because Deepbrid often answers with `429 busy` while a previous answer is still running, OpenCode's built-in retry usually recovers on its own.
+
+## Request limits
+
+Deepbrid has no documented context window, so the adapter keeps requests conservative:
+
+- Tool results: 10,000 characters.
+- Individual messages: 20,000 characters (newest message: 40,000).
+- Whole transcript: 100,000 characters, newest messages kept first.
+- Tool descriptions: 600 characters; full tool list: 40,000 characters.
+- Error bodies echoed back to OpenCode: 2,000 characters.
+
+Truncated content is marked inline, e.g. `[... 12345 tool result characters truncated ...]`, so the model knows information was removed.
+
+## Transport settings
+
+`model(modelID, settings)` forwards transport overrides through `mergeTransport`. Put them in the provider entry:
+
+```jsonc
+"deepbrid": {
+  "name": "Deepbrid",
+  "env": ["DEEPBRID_API_KEY"],
+  "package": "opencode-deepbrid-provider",
+  "settings": {
+    "timeout": 120000,
+    "headerTimeout": 30000,
+    "chunkTimeout": 60000,
+    "encoding": "gzip"
+  },
+  "headers": { "X-Custom": "value" },
+  "body": { "use_web": false }
+}
+```
+
+`timeout` is total request time in milliseconds. `headerTimeout` and `chunkTimeout` are passed through as well. `headers` merge with the bearer auth header, and `body` merges into the JSON request body, so `{"use_web": false}` disables Deepbrid web search for every model without code changes. The same keys can be set on a single model entry.
+
 Other Deepbrid endpoints relevant for upgrades:
 
 ```text
@@ -215,7 +288,7 @@ Also supported:
 {"deepbrid_tool":"terminal","command":"Get-ChildItem -Force"}
 ```
 
-`deepbrid_tool=terminal` maps to OpenCode `shell`. `deepbrid_tool=opencode` plus `name` + `input` is supported. Unknown tool names are rejected. Native `providerExecuted=false`; OpenCode executes tools. `id` is currently `call_1`. Reliability depends on Deepbrid producing exact JSON.
+`deepbrid_tool=terminal` maps to OpenCode `shell`. `deepbrid_tool=opencode` plus `name` + `input` is supported. Unknown tool names are rejected. Native `providerExecuted=false`; OpenCode executes tools. Tool call ids are unique per call (`call_<time>_<n>`). Reliability depends on Deepbrid producing exact JSON.
 
 OpenCode shell/tool permissions still apply. `shell` has host filesystem/process/network authority when allowed. `always` approvals are only safe for trusted commands.
 
@@ -270,18 +343,22 @@ Export/import can lose or transform some data; `--sanitize` redacts sensitive tr
 
 ## Upgrade ideas
 
-- `use_web` setting.
+Implemented in this version:
+
+- In-band Deepbrid error mapping (`error`, `code`, `429`, `not_premium`, `not_found`, Cloudflare HTML).
+- Request/transcript truncation for long sessions.
+- Model metadata (`limit`, `capabilities`, `modelID`, `type`) in `opencode.jsonc`.
+- `mergeTransport` pass-through for `timeout`, `headerTimeout`, `chunkTimeout`, `headers`, `body`, `encoding`, `tls`.
+- Unique `tool-call` ids and `request.system` in the transcript.
+
+Still open:
+
+- `use_web` per-conversation setting instead of always on.
 - conversation continuity `conversation_id`.
 - Deepbrid SSE streaming.
-- unique `tool-call` ids.
 - `toolChoice`.
 - `namespace`.
 - tool-call validation/corrective retry.
-- truncate tool outputs / Chrome snapshots for Cloudflare safety.
-- `limit`, `capabilities`, `cost`, `modelID`, `headers`, `body`.
-- `@opencode/ai` `mergeTransport` for `timeout`, `headerTimeout`, `chunkTimeout`, `transport`, `encoding`, `tls`, `cache`, `compaction`.
-- provider `headers` and `body`.
-- `Effect.fail` for Deepbrid `error`, `code`, `429`, `not_premium`, `not_found`, Cloudflare HTML.
+- `cost` metadata.
 - `npm update`.
 - OpenCode `websearch.provider`.
-- `opencode service restart`.

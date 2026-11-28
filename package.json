@@ -1,6 +1,6 @@
 {
   "name": "opencode-deepbrid-provider",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Unofficial OpenCode V2 provider for Deepbrid AI Chat",
   "type": "module",
   "license": "MIT",
@@ -21,6 +21,9 @@
   ],
   "exports": {
     ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "node --experimental-strip-types scripts/check-provider.mjs"
   },
   "files": [
     "src/index.ts",
