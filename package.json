@@ -30,7 +30,8 @@
   "files": [
     "src/index.ts",
     "README.md",
-    "opencode.example.jsonc"
+    "opencode.example.jsonc",
+    "LICENSE"
   ],
   "dependencies": {
     "@opencode/ai": "^2.4.2",
