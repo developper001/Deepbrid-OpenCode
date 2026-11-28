@@ -35,6 +35,40 @@ const MAX_TOOL_DESCRIPTION_CHARS = 600;
 const MAX_TOOL_LIST_CHARS = 40_000;
 const MAX_ERROR_BODY_CHARS = 2_000;
 
+const conversationStore = new Map<
+  string,
+  { conversationId: string; sentCount: number; lastMessageHash: string }
+>();
+
+function simpleHash(value: string): string {
+  let hash = 5381;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = ((hash << 5) + hash) ^ value.charCodeAt(index);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function conversationKey(request: any): string {
+  const messages = Array.isArray(request?.messages) ? request.messages : [];
+  const firstUser = messages.find((message: any) => message?.role === "user");
+  const seed = firstUser
+    ? messageToText(firstUser, MAX_MESSAGE_CHARS)
+    : systemText(request);
+  const modelId = String(request?.model?.id ?? request?.model?.modelID ?? DEFAULT_MODEL);
+  return `${simpleHash(seed)}:${simpleHash(modelId)}`;
+}
+
+function coerceConversationId(value: unknown): string | number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const trimmed = value.trim();
+  try {
+    return /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
 type ToolRequest = {
   name: string;
   input: unknown;
@@ -42,6 +76,10 @@ type ToolRequest = {
 
 type ToolState = {
   availableToolNames: Set<string>;
+  conversationKey: string;
+  sentCount: number;
+  conversationId?: string;
+  isNewConversation: boolean;
 };
 
 type DeepbridErrorInfo = {
@@ -615,9 +653,26 @@ const DeepbridProtocol = Protocol.make<Record<string, unknown>, string, string, 
     schema: Schema.Any,
     from: (request: any) => {
       const tools = flattenTools(request?.tools ?? []);
-      const message = [systemText(request), transcript(request), toolInstructions(tools)]
-        .filter((part) => part && part.trim().length > 0)
-        .join("\n\n");
+      const messages = Array.isArray(request?.messages) ? request.messages : [];
+      const key = conversationKey(request);
+      const stored = conversationStore.get(key);
+      const isContinuation =
+        Boolean(stored?.conversationId) && messages.length > (stored?.sentCount ?? 0);
+
+      let message: string;
+      if (isContinuation) {
+        const lastMessage = messages[messages.length - 1];
+        message = messageToText(lastMessage, MAX_LAST_MESSAGE_CHARS).trim()
+          ? `${String(messages[messages.length - 1]?.role ?? "user").toUpperCase()}:\n${messageToText(
+              lastMessage,
+              MAX_LAST_MESSAGE_CHARS,
+            )}`
+          : "";
+      } else {
+        message = [systemText(request), transcript(request), toolInstructions(tools)]
+          .filter((part) => part && part.trim().length > 0)
+          .join("\n\n");
+      }
 
       if (!message.trim()) {
         return Effect.fail(
@@ -629,29 +684,59 @@ const DeepbridProtocol = Protocol.make<Record<string, unknown>, string, string, 
         );
       }
 
-      return Effect.succeed({
+      const body: Record<string, unknown> = {
         message,
-        model: request?.model?.id ?? request?.model?.modelID ?? DEFAULT_MODEL,
         stream: false,
         temporary: false,
-        use_web: true,
-      });
+      };
+
+      if (isContinuation && stored?.conversationId) {
+        const conversationId = coerceConversationId(stored.conversationId);
+        if (conversationId !== undefined) body.conversation_id = conversationId;
+      } else {
+        body.model = request?.model?.id ?? request?.model?.modelID ?? DEFAULT_MODEL;
+        body.use_web = true;
+      }
+
+      return Effect.succeed(body);
     },
   },
   stream: {
     event: Schema.String,
-    initial: (request: any) => ({
-      availableToolNames: new Set<string>(
-        flattenTools(request?.tools ?? [])
-          .map((tool) => tool?.name)
-          .filter((name: unknown): name is string => typeof name === "string"),
-      ),
-    }),
+    initial: (request: any) => {
+      const messages = Array.isArray(request?.messages) ? request.messages : [];
+      const key = conversationKey(request);
+      const stored = conversationStore.get(key);
+      const isContinuation =
+        Boolean(stored?.conversationId) && messages.length > (stored?.sentCount ?? 0);
+      return {
+        availableToolNames: new Set<string>(
+          flattenTools(request?.tools ?? [])
+            .map((tool) => tool?.name)
+            .filter((name: unknown): name is string => typeof name === "string"),
+        ),
+        conversationKey: key,
+        sentCount: messages.length,
+        conversationId: stored?.conversationId,
+        isNewConversation: !isContinuation,
+      };
+    },
     step: (state, rawResponse: string) => {
       const parsed = parseDeepbridResponse(rawResponse);
       if ("error" in parsed) return Effect.fail(parsed.error);
 
       const response = parsed.value;
+      const returnedConversationId =
+        response?.conversation_id ??
+        response?.message?.conversation_id ??
+        response?.conversationId;
+      if (returnedConversationId !== undefined && returnedConversationId !== null && state?.conversationKey) {
+        conversationStore.set(state.conversationKey, {
+          conversationId: String(returnedConversationId),
+          sentCount: state.sentCount,
+          lastMessageHash: "",
+        });
+      }
       const content = extractContent(response);
       const errorInfo = extractDeepbridError(response, content);
       if (errorInfo) {

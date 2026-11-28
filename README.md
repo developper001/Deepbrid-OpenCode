@@ -360,11 +360,11 @@ Implemented in this version:
 - Model metadata (`limit`, `capabilities`, `modelID`, `type`) in `opencode.jsonc`.
 - `mergeTransport` pass-through for `timeout`, `headerTimeout`, `chunkTimeout`, `headers`, `body`, `encoding`, `tls`, `query`.
 - Unique `tool-call` ids and `request.system` in the transcript.
+- Conversation continuity using Deepbrid `conversation_id`: the first request sends the full transcript and stores the returned ID; later requests send only the newest message and reference the existing conversation.
 
 Still open:
 
 - `use_web` per-conversation setting instead of always on.
-- conversation continuity `conversation_id`.
 - Deepbrid SSE streaming.
 - `toolChoice`.
 - `namespace`.
