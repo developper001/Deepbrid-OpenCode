@@ -39,7 +39,7 @@
     { "action": "*", "resource": "*", "effect": "allow" }
   ]
   // Optional MCP server. Keep codemode false to expose its tools directly.
-  // "mcp": {
+  // ,"mcp": {
   //   "servers": {
   //     "chrome-devtools": {
   //       "type": "local",
