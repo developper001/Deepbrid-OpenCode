@@ -256,7 +256,6 @@ Export/import can lose or transform some data; `--sanitize` redacts sensitive tr
 ## Upgrade ideas
 
 - `use_web` per-conversation setting instead of always on.
-- conversation continuity `conversation_id`.
 - Deepbrid SSE streaming.
 
 - `toolChoice`.
