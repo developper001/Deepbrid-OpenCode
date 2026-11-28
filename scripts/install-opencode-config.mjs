@@ -11,6 +11,7 @@ const args = new Set(process.argv.slice(2));
 const skipInstall = args.has("--skip-install");
 const published = args.has("--published");
 const force = args.has("--force");
+const skipRestart = args.has("--skip-restart");
 
 const targetDir = path.join(os.homedir(), ".config", "opencode");
 const targetPath = path.join(targetDir, "opencode.jsonc");
@@ -53,6 +54,37 @@ fs.mkdirSync(targetDir, { recursive: true });
 let contents = fs.readFileSync(examplePath, "utf8");
 contents = replacePackageValue(contents);
 
+function isOpenCodeInstalled() {
+  const result = spawnSync("opencode", ["--version"], {
+    stdio: "ignore",
+    shell: true,
+  });
+  return result.status === 0;
+}
+
+function restartOpenCode() {
+  if (!isOpenCodeInstalled()) {
+    console.log("");
+    console.log("OpenCode CLI was not found on PATH.");
+    console.log("Install OpenCode from https://opencode.ai, reopen your terminal, then run:");
+    console.log("  opencode service restart");
+    console.log("  opencode service status");
+    return;
+  }
+
+  console.log("Restarting OpenCode service...");
+  const result = spawnSync("opencode", ["service", "restart"], {
+    stdio: "inherit",
+    shell: true,
+    timeout: 90000,
+  });
+  if (result.status !== 0) {
+    console.warn("OpenCode service restart did not complete successfully.");
+    console.warn("Run manually: opencode service restart");
+  } else {
+    console.log("OpenCode service restart requested.");
+  }
+}
 if (fs.existsSync(targetPath) && !force) {
   const backupPath = `${targetPath}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`;
   fs.copyFileSync(targetPath, backupPath);
@@ -62,4 +94,4 @@ if (fs.existsSync(targetPath) && !force) {
 fs.writeFileSync(targetPath, contents, "utf8");
 console.log(`Wrote OpenCode config: ${targetPath}`);
 console.log(published ? "Mode: published package" : `Mode: local development (${makeLocalPackageUrl()})`);
-console.log("Restart OpenCode or run: opencode service restart");
+if (!skipRestart) restartOpenCode();

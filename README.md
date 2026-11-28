@@ -90,7 +90,7 @@ Run once after cloning:
 npm run setup
 ```
 
-This runs `npm install`, then creates or backs up and updates `~/.config/opencode/opencode.jsonc` with a local provider file URL. Use `--published` to configure the package name instead:
+This runs `npm install`, then creates or backs up and updates `~/.config/opencode/opencode.jsonc` with a local provider file URL. The script also detects the OpenCode CLI and restarts its service when available; otherwise it prints installation instructions. Use `--published` to configure the package name instead:
 
 ```powershell
 npm run install:config -- --published
