@@ -3,7 +3,14 @@
 Shareable OpenCode V2 provider package for **Deepbrid AI Chat**.
 
 ## Quick start
+### OpenCode-VsCode extension
+First install the OpenCode-VsCode extension from .\Deepbrid-OpenCode\visix\sr-web-studio.opencode-unofficial-0.3.25.vsix or https://open-vsx.org/extension/sr-web-studio/opencode-unofficial or https://github.com/srwebstudiobd/opencode-vscode
 
+### OpenCode account with MFA and CLI
+You will need to create an OpenCode account with MFA, and then ensure opencode CLI is properly installed.
+
+### Install Deepbrid models
+Install the Deepbrid models :
 ```powershell
 git clone https://github.com/developper001/Deepbrid-OpenCode.git
 cd Deepbrid-OpenCode
@@ -12,6 +19,7 @@ npm run setup
 
 `npm run setup` installs dependencies, creates or updates `~/.config/opencode/opencode.jsonc`, and restarts the OpenCode service when available.
 
+### Deepbrid API key
 Set the API key for the OpenCode server process:
 
 ```powershell
@@ -19,6 +27,17 @@ setx DEEPBRID_API_KEY "your-deepbrid-api-key"
 ```
 
 Deepbrid AI Chat requires a Premium account. Keys come from `https://www.deepbrid.com/devices`.
+
+### Set Deepbrid models in VSCode and OpenCode 
+All Deepbrid models should now be visible after restarting VSCode in the OpenCode Tab.   
+
+What works :
+- Deepbrid models can run terminal commands
+- Deepbrid models access internet
+- Sessions are persisted using Deepbrid APIs
+
+Limits :
+- context size is small
 
 ## Package shape
 
