@@ -61,6 +61,28 @@ function isOpenCodeInstalled() {
   return result.status === 0;
 }
 
+function installOpenCodeIfMissing() {
+  if (isOpenCodeInstalled()) return true;
+
+  console.log("");
+  console.log("OpenCode CLI not found. Installing @opencode/cli globally...");
+  const result = runCommand("npm", ["install", "-g", "@opencode/cli", "--no-fund", "--audit=false"], {
+    stdio: "inherit",
+    env: { ...process.env, NODE_NO_WARNINGS: "1" },
+  });
+  if (result.status !== 0) {
+    console.warn("OpenCode CLI installation did not complete successfully.");
+    console.warn("Run manually: npm install -g @opencode/cli");
+    return false;
+  }
+  if (!isOpenCodeInstalled()) {
+    console.warn("OpenCode CLI is still not available on PATH.");
+    console.warn("Reopen your terminal, then run: npm install -g @opencode/cli");
+    return false;
+  }
+  console.log("OpenCode CLI installed.");
+  return true;
+}
 function restartOpenCode() {
   if (!isOpenCodeInstalled()) {
     console.log("");
@@ -181,4 +203,5 @@ console.log(`Wrote OpenCode config: ${targetPath}`);
 console.log(published ? "Mode: published package" : `Mode: local development (${makeLocalPackageUrl()})`);
 
 if (!skipVsCode) installVsCodeExtension();
-if (!skipRestart) restartOpenCode();
+const openCodeReady = skipRestart ? isOpenCodeInstalled() : installOpenCodeIfMissing();
+if (openCodeReady && !skipRestart) restartOpenCode();
