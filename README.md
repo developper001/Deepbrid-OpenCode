@@ -296,9 +296,10 @@ OpenCode shell/tool permissions still apply. `shell` has host filesystem/process
 
 Two separate layers:
 
-1. **Deepbrid web search**: `use_web=true`.
-2. **OpenCode web tools**: `webfetch` and `websearch`; current `opencode.jsonc` allows both with `permissions`.
-3. **OpenCode `websearch` providers** require a provider, e.g. `exa`, `firecrawl`, `tavily`, `parallel`, `tinyfish`, `random`, or `claude-agent`; set e.g. `EXA_API_KEY`, `FIRECRAWL_API_KEY`, `TAVILY_API_KEY`, `PARALLEL_API_KEY`, `TINYFISH_API_KEY`, or `websearch.provider`. `webfetch` needs no extra key.
+1. **Deepbrid web search**: `use_web=true` is sent on every request. Deepbrid may use it internally, but the model does not receive raw search results as tool output, so for reliable live data prefer `webfetch`.
+2. **OpenCode `webfetch`**: free, no API key. The model can fetch any URL it constructs (e.g. `https://wttr.in/New+York?format=3`). Allowed in the default config.
+3. **OpenCode `websearch`**: requires a provider API key (`EXA_API_KEY`, `FIRECRAWL_API_KEY`, `TAVILY_API_KEY`, `PARALLEL_API_KEY`, `TINYFISH_API_KEY`, etc.) configured via `websearch.provider` in `opencode.jsonc`. Without a key it fails with HTTP 402, so it is **disabled by default** in this config to avoid confusing the model. Re-enable it and set a provider/key if you want open-ended search.
+4. **OpenCode `websearch` providers** require a provider, e.g. `exa`, `firecrawl`, `tavily`, `parallel`, `tinyfish`, `random`, or `claude-agent`; set e.g. `EXA_API_KEY`, `FIRECRAWL_API_KEY`, `TAVILY_API_KEY`, `PARALLEL_API_KEY`, `TINYFISH_API_KEY`, or `websearch.provider`. `webfetch` needs no extra key.
 
 Chrome DevTools MCP is separate from model provider and web search.
 
