@@ -36,7 +36,6 @@
   },
   "model": "deepbrid/gpt-6.1-sol",
   "permissions": [
-    { "action": "webfetch", "resource": "*", "effect": "allow" },
-    { "action": "websearch", "resource": "*", "effect": "allow" }
+    { "action": "*", "resource": "*", "effect": "allow" }
   ]
 }
