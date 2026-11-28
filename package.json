@@ -1,0 +1,33 @@
+{
+  "name": "opencode-deepbrid-provider",
+  "version": "1.0.0",
+  "description": "Unofficial OpenCode V2 provider for Deepbrid AI Chat",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/developper001/Deepbrid-OpenCode#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/developper001/Deepbrid-OpenCode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/developper001/Deepbrid-OpenCode/issues"
+  },
+  "keywords": [
+    "opencode",
+    "provider",
+    "deepbrid",
+    "ai",
+    "vscode"
+  ],
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src/index.ts",
+    "README.md"
+  ],
+  "dependencies": {
+    "@opencode/ai": "^2.4.2",
+    "effect": "^4.1.7"
+  }
+}

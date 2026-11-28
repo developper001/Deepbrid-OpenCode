@@ -1,0 +1,6 @@
+node_modules
+.npmrc
+*.tgz
+.env
+.env.*
+!.env.example
