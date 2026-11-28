@@ -1,12 +1,12 @@
 # Deepbrid OpenCode provider
 
-Unofficial OpenCode V2 provider for Deepbrid AI Chat: chat, emulated tool calling, conversation continuity, and conservative request handling.
+OpenCode V2 provider for Deepbrid AI Chat: chat, emulated tool calling, conversation continuity, and conservative request handling.
 
-![Gemini 4 Argon](screens/Gemini4Argon.png)
-![OpenCode AI Models CLI](screens/OpenCodeAiModelsCli.png)
-![VS Code Deepbrid Internet](screens/VSCodeDeepbridInternet.png)
 ![VS Code Deepbrid Models](screens/VSCodeDeepbridModels.png)
+![OpenCode AI Models CLI](screens/OpenCodeAiModelsCli.png)
 ![VS Code Deepbrid Terminal Commands](screens/VSCodeDeepbridTerminalCommands.png)
+![Gemini 4 Argon](screens/Gemini4Argon.png)
+![VS Code Deepbrid Internet](screens/VSCodeDeepbridInternet.png)
 
 Shareable OpenCode V2 provider package for **Deepbrid AI Chat**.
 
