@@ -19,10 +19,11 @@ const examplePath = path.join(root, "opencode.example.jsonc");
 
 function runNpmInstall() {
   console.log("Running npm install...");
-  const result = spawnSync("npm", ["install"], {
+  const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
+  const result = spawnSync(npmCommand, ["install", "--no-fund", "--audit=false"], {
     cwd: root,
     stdio: "inherit",
-    shell: true,
+    shell: false,
   });
   if (result.status !== 0) {
     throw new Error(`npm install failed with exit code ${result.status ?? "unknown"}`);
@@ -58,6 +59,7 @@ function isOpenCodeInstalled() {
   const result = spawnSync("opencode", ["--version"], {
     stdio: "ignore",
     shell: true,
+    env: { ...process.env, NODE_NO_WARNINGS: "1" },
   });
   return result.status === 0;
 }
@@ -77,6 +79,7 @@ function restartOpenCode() {
     stdio: "inherit",
     shell: true,
     timeout: 90000,
+    env: { ...process.env, NODE_NO_WARNINGS: "1" },
   });
   if (result.status !== 0) {
     console.warn("OpenCode service restart did not complete successfully.");
