@@ -64,7 +64,8 @@ $env:DEEPBRID_API_KEY = "your-deepbrid-api-key"
 Then restart OpenCode / VS Code or restart the service:
 
 ```powershell
-opencode service restart
+Set-Location C:\Users\l\Dev\Deepbrid-OpenCode
+& .\tools\opencode-service-restart.ps1
 ```
 
 Never commit `DEEPBRID_API_KEY`, `.npmrc`, `node_modules`, session data, Cloudflare data, or `opencode` auth files. Do not print the key in logs. Deepbrid AI Chat requires a Premium account. Keys come from `https://www.deepbrid.com/devices`.
@@ -98,7 +99,7 @@ Local package reference currently used:
     "deepbrid": {
       "name": "Deepbrid",
       "env": ["DEEPBRID_API_KEY"],
-      "package": "file:///C:/Users/l/.config/opencode/providers/opencode-deepbrid-provider/index.ts",
+      "package": "file:///C:/Users/l/Dev/Deepbrid-OpenCode/src/index.ts",
       "models": {
         "gpt-6.1-sol": { "name": "GPT-6.1 Sol" },
         "gpt-6-luna": { "name": "GPT-6 Luna" },
@@ -123,6 +124,27 @@ For a shareable npm package, replace `package` with:
 ```
 
 OpenCode V2 provider packages are loaded through `providers.<id>.package`. Provider package exports `model(modelID, settings)`. This is separate from `@opencode/plugin` `Plugin.define(...)`, which is used for OpenCode server plugins. No fork of the unofficial VS Code extension is needed.
+
+## Local development: reload `src`
+
+When `opencode.jsonc` uses `file:///C:/Users/l/Dev/Deepbrid-OpenCode/src/index.ts`, your edits in `C:\Users\l\Dev\Deepbrid-OpenCode\src` are used directly. No copy, `npm link`, or build step is needed.
+
+After editing `src\index.ts`, run:
+
+```powershell
+Set-Location C:\Users\l\Dev\Deepbrid-OpenCode
+& .\tools\opencode-service-restart.ps1
+opencode service status
+```
+
+`tools/opencode-service-restart.ps1` starts a separate hidden `pwsh` process and runs `opencode service restart`. It returns immediately instead of blocking the current terminal. `opencode service status` should show `http://127.0.0.1:28894` or your configured service address. On Windows PowerShell 5.1, `pwsh` must be on `PATH`; otherwise change `pwsh` to `powershell`.
+
+Only run `npm install` if `package.json` dependencies changed:
+
+```powershell
+npm install
+& .\tools\opencode-service-restart.ps1
+```
 
 ## Provider behavior
 
