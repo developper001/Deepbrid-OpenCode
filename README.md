@@ -156,3 +156,7 @@ Still open:
 - Tool-call validation/corrective retry
 - `cost` metadata
 - OpenCode `websearch.provider`
+
+## License
+
+This project is licensed under the MIT License. See `LICENSE` for details.
