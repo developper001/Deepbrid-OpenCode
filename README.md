@@ -82,7 +82,26 @@ Auth used by provider:
 AuthOptions.bearer(settings, ["DEEPBRID_API_KEY"])
 ```
 
-## OpenCode config
+## Install / setup
+
+Run once after cloning:
+
+```powershell
+npm run setup
+```
+
+This runs `npm install`, then creates or backs up and updates `~/.config/opencode/opencode.jsonc` with a local provider file URL. Use `--published` to configure the package name instead:
+
+```powershell
+npm run install:config -- --published
+```
+
+Restart the service afterward:
+
+```powershell
+& .\tools\opencode-service-restart.ps1 -Wait
+opencode service status
+```
 
 Global file used:
 
