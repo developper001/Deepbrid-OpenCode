@@ -1,5 +1,11 @@
 # Deepbrid OpenCode provider
 
+![Gemini 4 Argon](screens/Gemini4Argon.png)
+![OpenCode AI Models CLI](screens/OpenCodeAiModelsCli.png)
+![VS Code Deepbrid Internet](screens/VSCodeDeepbridInternet.png)
+![VS Code Deepbrid Models](screens/VSCodeDeepbridModels.png)
+![VS Code Deepbrid Terminal Commands](screens/VSCodeDeepbridTerminalCommands.png)
+
 Shareable OpenCode V2 provider package for **Deepbrid AI Chat**.
 
 ## Quick start
