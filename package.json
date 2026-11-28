@@ -23,7 +23,9 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "check": "node --experimental-strip-types scripts/check-provider.mjs"
+    "check": "node --experimental-strip-types scripts/check-provider.mjs",
+    "setup": "node scripts/install-opencode-config.mjs",
+    "install:config": "node scripts/install-opencode-config.mjs --skip-install"
   },
   "files": [
     "src/index.ts",
