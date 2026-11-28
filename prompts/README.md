@@ -31,7 +31,7 @@ Provider README should be added at repo root or in `prompts/README.md`. This fil
 ```json
 {
   "name": "opencode-deepbrid-provider",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "license": "MIT",
   "exports": { ".": "./index.ts" },
@@ -199,13 +199,13 @@ Also supported:
 {"deepbrid_tool":"terminal","command":"Get-ChildItem -Force"}
 ```
 
-`deepbrid_tool=terminal` maps to OpenCode `shell`. `deepbrid_tool=opencode` plus `name` + `input` is supported. Unknown tool names are rejected. Native `providerExecuted=false`; OpenCode executes tools. `id` is currently `call_1`. Reliability depends on Deepbrid producing exact JSON.
+`deepbrid_tool=terminal` maps to OpenCode `shell`. `deepbrid_tool=opencode` plus `name` + `input` is supported. Unknown tool names are rejected. Native `providerExecuted=false`; OpenCode executes tools. Tool call ids are unique per call (`call_<time>_<n>`). Reliability depends on Deepbrid producing exact JSON.
 
 OpenCode shell/tool permissions still apply. `shell` has host filesystem/process/network authority when allowed. `always` approvals are only safe for trusted commands.
 
 ## Internet access
 
-Two separate layers:
+Internet access layers:
 
 1. **Deepbrid web search**: `use_web=true`.
 2. **OpenCode web tools**: `webfetch` and `websearch`; current `opencode.jsonc` allows both with `permissions`.
@@ -255,10 +255,10 @@ Export/import can lose or transform some data; `--sanitize` redacts sensitive tr
 
 ## Upgrade ideas
 
-- `use_web` setting.
+- `use_web` per-conversation setting instead of always on.
 - conversation continuity `conversation_id`.
 - Deepbrid SSE streaming.
-- unique `tool-call` ids.
+
 - `toolChoice`.
 - `namespace`.
 - tool-call validation/corrective retry.

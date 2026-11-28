@@ -31,7 +31,7 @@ Do not commit global OpenCode config containing secrets.
 ```json
 {
   "name": "opencode-deepbrid-provider",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "license": "MIT",
   "exports": { ".": "./src/index.ts" },
@@ -157,6 +157,7 @@ When `opencode.jsonc` uses the file URL generated above, your edits in the repos
 After editing `src\index.ts`, run:
 
 ```powershell
+npm run check
 # Run from the repository root.
 & .\tools\opencode-service-restart.ps1
 opencode service status
@@ -211,13 +212,13 @@ Deepbrid reports most failures in-band on HTTP 200 (`{"error": 400, "code": "...
 
 | Deepbrid `code` / text | OpenCode reason |
 | --- | --- |
-| `busy`, `rate_limit_exceeded`, `429` | `RateLimit` |
-| `not_premium`, `daily_limit`, quota/plan messages | `QuotaExceeded` |
-| `invalid_api_key`, `unauthorized`, `401`, `403` | `Authentication` |
-| `content_policy`, `safety`, `moderation`, `blocked` | `ContentPolicy` |
-| `missing_message`, `invalid_request`, `400`, `404`, model errors | `InvalidRequest` |
+| `busy`, `rate_limit_exceeded`, `429`, `too many requests` | `RateLimit` |
+| `not_premium`, `daily_limit`, quota/plan/premium/subscription messages | `QuotaExceeded` |
+| `invalid_api_key`, `unauthorized`, `forbidden`, `401`, `403` | `Authentication` |
+| `content_policy`, `safety`, `moderation`, `filter`, `blocked` | `ContentPolicy` |
+| `missing_message`, `invalid_request`, `bad_request`, `not_found`, `invalid_model`, `model_not_found`, `400`, `404`, model errors | `InvalidRequest` |
 | `context_length_exceeded`, token/payload limits | `InvalidRequest` with `context-overflow` or `payload-too-large` |
-| `server_error`, `500`, `502`, `503`, `504` | `ProviderInternal` |
+| `server_error`, `internal`, `unavailable`, `overload`, `timeout`, `500`, `502`, `503`, `504` | `ProviderInternal` |
 | Empty body, invalid JSON, non-JSON payload | `InvalidProviderOutput` |
 | HTML page (Cloudflare block, expired session) | `Authentication` |
 
@@ -300,11 +301,11 @@ OpenCode shell/tool permissions still apply. `shell` has host filesystem/process
 
 ## Internet access
 
-Two separate layers:
+Internet access layers:
 
 1. **Deepbrid web search**: `use_web=true` is sent on every request. Deepbrid may use it internally, but the model does not receive raw search results as tool output, so for reliable live data prefer `webfetch`.
 2. **OpenCode `webfetch`**: free, no API key. The model can fetch any URL it constructs (e.g. `https://wttr.in/New+York?format=3`). Allowed in the default config.
-3. **OpenCode `websearch`**: requires a provider API key (`EXA_API_KEY`, `FIRECRAWL_API_KEY`, `TAVILY_API_KEY`, `PARALLEL_API_KEY`, `TINYFISH_API_KEY`, etc.) configured via `websearch.provider` in `opencode.jsonc`. Without a key it fails with HTTP 402, so it is **disabled by default** in this config to avoid confusing the model. Re-enable it and set a provider/key if you want open-ended search.
+3. **OpenCode `websearch`**: requires a provider API key (`EXA_API_KEY`, `FIRECRAWL_API_KEY`, `TAVILY_API_KEY`, `PARALLEL_API_KEY`, `TINYFISH_API_KEY`, etc.) configured via `websearch.provider` in `opencode.jsonc`. The example config does not configure one, so `websearch` is unavailable until you add a provider and key; without a key it fails with HTTP 402. Enable it only if you want open-ended search.
 4. **OpenCode `websearch` providers** require a provider, e.g. `exa`, `firecrawl`, `tavily`, `parallel`, `tinyfish`, `random`, or `claude-agent`; set e.g. `EXA_API_KEY`, `FIRECRAWL_API_KEY`, `TAVILY_API_KEY`, `PARALLEL_API_KEY`, `TINYFISH_API_KEY`, or `websearch.provider`. `webfetch` needs no extra key.
 
 Chrome DevTools MCP is separate from model provider and web search.
@@ -344,6 +345,7 @@ Export/import can lose or transform some data; `--sanitize` redacts sensitive tr
 ## Sharing / publishing
 
 - npm provider package, not necessarily `@opencode/plugin`.
+- `npm run check`
 - `npm pack`
 - `npm publish --access public`
 - share `opencode.jsonc` snippet + package name + `DEEPBRID_API_KEY` instructions.
@@ -356,7 +358,7 @@ Implemented in this version:
 - In-band Deepbrid error mapping (`error`, `code`, `429`, `not_premium`, `not_found`, Cloudflare HTML).
 - Request/transcript truncation for long sessions.
 - Model metadata (`limit`, `capabilities`, `modelID`, `type`) in `opencode.jsonc`.
-- `mergeTransport` pass-through for `timeout`, `headerTimeout`, `chunkTimeout`, `headers`, `body`, `encoding`, `tls`.
+- `mergeTransport` pass-through for `timeout`, `headerTimeout`, `chunkTimeout`, `headers`, `body`, `encoding`, `tls`, `query`.
 - Unique `tool-call` ids and `request.system` in the transcript.
 
 Still open:
