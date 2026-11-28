@@ -19,11 +19,11 @@ const examplePath = path.join(root, "opencode.example.jsonc");
 
 function runNpmInstall() {
   console.log("Running npm install...");
-  const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
-  const result = spawnSync(npmCommand, ["install", "--no-fund", "--audit=false"], {
+  const result = spawnSync("npm", ["install", "--no-fund", "--audit=false"], {
     cwd: root,
     stdio: "inherit",
-    shell: false,
+    shell: true,
+    env: { ...process.env, NODE_NO_WARNINGS: "1" },
   });
   if (result.status !== 0) {
     throw new Error(`npm install failed with exit code ${result.status ?? "unknown"}`);
