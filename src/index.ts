@@ -1,6 +1,29 @@
-import { Effect, Stream } from "effect";
-import { Api, Provider, AIError } from "@opencode/ai";
 import { appendFileSync } from "node:fs";
+import { Stream } from "effect";
+
+class _AIError extends Error {
+  constructor(input) {
+    const reason = input?.reason;
+    super(reason?.message ?? input?.message ?? "AI error");
+    this.name = "AIError";
+    this.reason = reason;
+    this._tag = "AI.Error";
+  }
+}
+
+const AIError = Object.assign(_AIError, {
+  InvalidRequest: class extends Error { constructor(o = {}) { super(o.message ?? "Invalid request"); this.name = "AIError.InvalidRequest"; this._tag = "AI.Error.InvalidRequest"; Object.assign(this, o); } },
+  Authentication: class extends Error { constructor(o = {}) { super(o.message ?? "Authentication failed"); this.name = "AIError.Authentication"; this._tag = "AI.Error.Authentication"; Object.assign(this, o); } },
+  RateLimit: class extends Error { constructor(o = {}) { super(o.message ?? "Rate limited"); this.name = "AIError.RateLimit"; this._tag = "AI.Error.RateLimit"; Object.assign(this, o); } },
+  QuotaExceeded: class extends Error { constructor(o = {}) { super(o.message ?? "Quota exceeded"); this.name = "AIError.QuotaExceeded"; this._tag = "AI.Error.QuotaExceeded"; Object.assign(this, o); } },
+  ContextOverflow: class extends Error { constructor(o = {}) { super(o.message ?? "Context overflow"); this.name = "AIError.ContextOverflow"; this._tag = "AI.Error.ContextOverflow"; Object.assign(this, o); } },
+  PayloadTooLarge: class extends Error { constructor(o = {}) { super(o.message ?? "Payload too large"); this.name = "AIError.PayloadTooLarge"; this._tag = "AI.Error.PayloadTooLarge"; Object.assign(this, o); } },
+  ContentFilter: class extends Error { constructor(o = {}) { super(o.message ?? "Content filtered"); this.name = "AIError.ContentFilter"; this._tag = "AI.Error.ContentFilter"; Object.assign(this, o); } },
+  InvalidOutput: class extends Error { constructor(o = {}) { super(o.message ?? "Invalid output"); this.name = "AIError.InvalidOutput"; this._tag = "AI.Error.InvalidOutput"; Object.assign(this, o); } },
+  Provider: class extends Error { constructor(o = {}) { super(o.message ?? "Provider error"); this.name = "AIError.Provider"; this._tag = "AI.Error.Provider"; Object.assign(this, o); } },
+  Network: class extends Error { constructor(o = {}) { super(o.message ?? "Network error"); this.name = "AIError.Network"; this._tag = "AI.Error.Network"; Object.assign(this, o); } },
+  Unsupported: class extends Error { constructor(o = {}) { super(o.message ?? "Unsupported"); this.name = "AIError.Unsupported"; this._tag = "AI.Error.Unsupported"; Object.assign(this, o); } },
+});
 
 const API_BASE_URL = "https://www.deepbrid.com/api/v1/ai";
 const ROUTE_ID = "deepbrid-chat";
@@ -415,8 +438,8 @@ async function doChat(request, context) {
     return [
       { type: "step-start", index: 0 },
       { type: "tool-call", id: nextToolCallId(), name: toolRequest.name, input: toolRequest.input, providerExecuted: false },
-      { type: "step-finish", index: 0, reason: { normalized: "tool-calls" }, ...(usage ? { usage } : {}) },
-      { type: "finish", reason: { normalized: "tool-calls" }, ...(usage ? { usage } : {}) },
+      { type: "step-finish", index: 0, reason: "tool-calls", ...(usage ? { usage } : {}) },
+      { type: "finish", reason: "tool-calls", ...(usage ? { usage } : {}) },
     ];
   }
 
@@ -425,65 +448,74 @@ async function doChat(request, context) {
     { type: "text-start", id: "text-0" },
     { type: "text-delta", id: "text-0", text: content },
     { type: "text-end", id: "text-0", text: content },
-    { type: "step-finish", index: 0, reason: { normalized: "stop" }, ...(usage ? { usage } : {}) },
-    { type: "finish", reason: { normalized: "stop" }, ...(usage ? { usage } : {}) },
+    { type: "step-finish", index: 0, reason: "stop", ...(usage ? { usage } : {}) },
+    { type: "finish", reason: "stop", ...(usage ? { usage } : {}) },
   ];
 }
 
-const deepbridApi = Api.make({
+const deepbridApi = {
   name: ROUTE_ID,
   kind: "language",
-  stream(request, context) {
-    return Stream.unwrap(
-      Effect.tryPromise({
-        try: () => doChat(request, context),
-        catch: (error) => {
-          if (error && typeof error === "object" && "_tag" in error && String(error._tag).startsWith("AI.Error")) return error;
-          return new AIError({ reason: new AIError.Network({ message: error instanceof Error ? error.message : String(error), transport: "http", operation: "request" }) });
-        },
-      }).pipe(Effect.map((events) => Stream.fromIterable(events)))
-    );
-  },
-});
-
-const deepbrid = Provider.make({
-  id: "deepbrid",
-  name: "Deepbrid",
+  compact: undefined,
   baseURL: API_BASE_URL,
-  auth: Provider.apiKey("DEEPBRID_API_KEY"),
-  apis: { language: deepbridApi },
-});
+  metadataKey: "deepbrid",
+  auth: { type: "api-key", env: ["DEEPBRID_API_KEY"], header: "authorization", prefix: "Bearer " },
+  query: undefined,
+  options: undefined,
+  capabilities: undefined,
+  compatibility: undefined,
+  with(patch) { return { ...this, ...patch }; },
+  run(request, runtime) {
+    let eventsPromise;
+    const load = () => {
+      if (!eventsPromise) {
+        try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"load-start"}) + "\n"); } catch {}
+        eventsPromise = doChat(request, { apiKey: resolveRuntimeApiKey(request, runtime) })
+          .then((events) => {
+            try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"load-ok", count: events?.length, types: events?.map(e=>e?.type)}) + "\n"); } catch {}
+            return events;
+          })
+          .catch((error) => {
+            try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"load-error", message: String(error?.message || error)}) + "\n"); } catch {}
+            throw error;
+          });
+      }
+      return eventsPromise;
+    };
 
-// OpenCode may load this provider with a different @opencode/ai module instance
-// than the one imported here. The public API view uses an instance-local Symbol,
-// so the runtime's internal() can't unwrap it and rejects the model. Merge the
-// internal record onto the view so cross-copy internal() accepts it via "run".
-function exposeInternalApi(api) {
-  if (!api || typeof api !== "object") return api;
-  if (Object.prototype.hasOwnProperty.call(api, "__deepbridCrossCopy")) return api;
-  const sym = Object.getOwnPropertySymbols(api).find((s) => String(s) === "Symbol(opencode.ai.api)");
-  if (!sym) return api;
-  const record = api[sym];
-  if (!record || typeof record !== "object" || (!("run" in record) && !("protocol" in record))) return api;
-  for (const [key, value] of Object.entries(record)) {
-    if (!(key in api)) api[key] = value;
-  }
-  // view.with() returns a fresh view; wrap it so the result stays cross-copy safe.
-  const originalWith = api.with;
-  if (typeof originalWith === "function") {
-    api.with = (patch) => exposeInternalApi(originalWith(patch));
-  }
-  Object.defineProperty(api, "__deepbridCrossCopy", { value: true, enumerable: false });
-  return api;
-}
+    const makeAsyncIterator = () => async function* () {
+      try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"iter-start"}) + "\n"); } catch {}
+      const events = await load();
+      for (const event of events) yield event;
+      try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"iter-end"}) + "\n"); } catch {}
+    };
 
-function exposeModelApi(value) {
-  if (!value || typeof value !== "object") return value;
-  if ("api" in value) exposeInternalApi(value.api);
-  return value;
-}
+    const wrap = (obj) => {
+      if (!obj || (typeof obj !== "object" && typeof obj !== "function")) obj = {};
+      if (typeof obj[Symbol.asyncIterator] !== "function") {
+        try { Object.defineProperty(obj, Symbol.asyncIterator, { value: makeAsyncIterator(), configurable: true, writable: true }); } catch {}
+      }
+      return new Proxy(obj, {
+        get(target, prop, receiver) {
+          if (prop === Symbol.asyncIterator) return makeAsyncIterator();
+          if (prop === "pipe") {
+            return function (..._fns) {
+              try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"pipe", fnCount: _fns.length, mode:"effect+iter"}) + "\n"); } catch {}
+              return wrap(target);
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+    };
 
-const baseModel = Provider.entrypoint(deepbrid);
+    const iterable = { [Symbol.asyncIterator]: makeAsyncIterator() };
+    const base = Stream.fromAsyncIterable(iterable);
+    const out = wrap(base);
+    try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"run", mode:"effect+iter", hasPipe: typeof out.pipe, hasAsync: typeof out[Symbol.asyncIterator]}) + "\n"); } catch {}
+    return out;
+  },
+};
 
 function resolveRuntimeApiKey(request, runtime) {
   let key = request?.apiKey ?? runtime?.apiKey ?? runtime?.auth?.key;
@@ -497,51 +529,25 @@ function resolveRuntimeApiKey(request, runtime) {
   return key;
 }
 
-export const model = (modelID, ...settings) => {
-  const m = baseModel(modelID, ...settings);
-  exposeModelApi(m);
-  // Cross-copy runtime may consume run() as an async iterable (server path) or as
-  // an Effect Stream with .pipe() (standalone path). Provide both protocols.
-  // The original Effect-based run remains on the symbol record for same-copy usage.
-  if (m && typeof m === "object" && m.api && typeof m.api === "object") {
-    const originalRun = m.api.run;
-    m.api.run = (request, runtime) => {
-      let eventsPromise;
-      const load = () => {
-        eventsPromise ??= doChat(request, { apiKey: resolveRuntimeApiKey(request, runtime) });
-        return eventsPromise;
-      };
+function buildModel(modelID) {
+  return {
+    kind: "language",
+    id: modelID,
+    provider: "deepbrid",
+    api: { ...deepbridApi },
+    auth: { type: "none" },
+    options: undefined,
+    capabilities: undefined,
+    compatibility: undefined,
+    limits: undefined,
+    cost: undefined,
+    modalities: undefined,
+  };
+}
 
-      const make = () => {
-        const it = async function* () {
-          const events = await load();
-          for (const event of events) yield event;
-        };
-        const stream = {
-          // for runtimes that async-iterate directly
-          [Symbol.asyncIterator]: it,
-          // for runtimes that call .pipe()
-          pipe(..._fns) {
-            try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"pipe", fnCount: _fns.length, mode:"plain"}) + "\n"); } catch {}
-            return make();
-          },
-          // minimal Effect-stream-like shape to avoid "e.transform" crashes
-          channel: {
-            transform() { return stream.channel; },
-            pipe() { return stream.channel; },
-          },
-          _tag: "Stream",
-        };
-        return stream;
-      };
-
-      const out = make();
-      try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"run", mode:"plain-safe", hasPipe: typeof out.pipe, hasAsync: typeof out[Symbol.asyncIterator], hasChannel: !!out.channel}) + "\n"); } catch {}
-      return out;
-    };
-  }
-  return m;
-};
+export function model(modelID) {
+  return buildModel(modelID ?? DEFAULT_MODEL);
+}
 
 export const __test = {
   truncateText,
