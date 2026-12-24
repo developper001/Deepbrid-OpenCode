@@ -77,6 +77,23 @@ check("messageToText includes tool calls and results", () => {
   assert.match(text, /file\.txt/);
 });
 
+check("messageToText includes attached media placeholders", () => {
+  const text = messageToText({
+    content: [
+      { type: "text", text: "what is this?" },
+      {
+        type: "media",
+        media: {
+          mediaType: "image/png",
+          source: { type: "base64", data: "QUJDRA==", mediaType: "image/png" },
+        },
+      },
+    ],
+  });
+  assert.match(text, /what is this\?/);
+  assert.match(text, /\[Attached image: image\.png\]/);
+});
+
 check("transcript includes system separately and omits old messages", () => {
   const messages = Array.from({ length: 50 }, (_, index) => ({
     role: "user",
@@ -137,17 +154,17 @@ check("parseDeepbridResponse parses JSON", () => {
 
 check("parseDeepbridResponse rejects empty bodies", () => {
   const parsed = parseDeepbridResponse("   ");
-  assert.equal(parsed.error.reason._tag, "InvalidProviderOutput");
+  assert.equal(parsed.error._tag, "InvalidOutput");
 });
 
 check("parseDeepbridResponse rejects HTML", () => {
   const parsed = parseDeepbridResponse("<!doctype html><html>blocked</html>");
-  assert.equal(parsed.error.reason._tag, "Authentication");
+  assert.equal(parsed.error._tag, "Authentication");
 });
 
 check("parseDeepbridResponse rejects invalid JSON", () => {
   const parsed = parseDeepbridResponse("{not json");
-  assert.equal(parsed.error.reason._tag, "InvalidProviderOutput");
+  assert.equal(parsed.error._tag, "InvalidOutput");
 });
 
 check("extractContent handles Deepbrid response shapes", () => {
@@ -216,7 +233,7 @@ check("classifyDeepbridError maps invalid keys to Authentication", () => {
 
 check("classifyDeepbridError maps content policy", () => {
   const reason = classifyDeepbridError({ code: "content_policy", message: "Blocked" });
-  assert.equal(reason._tag, "ContentPolicy");
+  assert.equal(reason._tag, "ContentFilter");
 });
 
 check("classifyDeepbridError maps context overflow", () => {
@@ -224,8 +241,7 @@ check("classifyDeepbridError maps context overflow", () => {
     code: "context_length_exceeded",
     message: "Too many tokens",
   });
-  assert.equal(reason._tag, "InvalidRequest");
-  assert.equal(reason.classification, "context-overflow");
+  assert.equal(reason._tag, "ContextOverflow");
 });
 
 check("classifyDeepbridError maps model not found", () => {
@@ -235,7 +251,8 @@ check("classifyDeepbridError maps model not found", () => {
 
 check("classifyDeepbridError maps server errors", () => {
   const reason = classifyDeepbridError({ code: "server_error", message: "Internal error" });
-  assert.equal(reason._tag, "ProviderInternal");
+  assert.equal(reason._tag, "Provider");
+  assert.equal(reason.problem, "internal");
 });
 
 check("extractUsage reads token counts", () => {

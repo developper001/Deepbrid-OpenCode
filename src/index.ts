@@ -1,33 +1,16 @@
 import { appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AIError } from "@opencode/ai";
 import { Stream } from "effect";
 
 const DEBUG_LOG = join(tmpdir(), "opencode", "deepbrid-debug.log");
+const DEBUG_ENABLED = process.env.DEEPBRID_DEBUG === "1" || process.env.DEEPBRID_DEBUG === "true";
 
-class _AIError extends Error {
-  constructor(input) {
-    const reason = input?.reason;
-    super(reason?.message ?? input?.message ?? "AI error");
-    this.name = "AIError";
-    this.reason = reason;
-    this._tag = "AI.Error";
-  }
+function debugLog(payload) {
+  if (!DEBUG_ENABLED) return;
+  try { appendFileSync(DEBUG_LOG, JSON.stringify(payload) + "\n"); } catch {}
 }
-
-const AIError = Object.assign(_AIError, {
-  InvalidRequest: class extends Error { constructor(o = {}) { super(o.message ?? "Invalid request"); this.name = "AIError.InvalidRequest"; this._tag = "AI.Error.InvalidRequest"; Object.assign(this, o); } },
-  Authentication: class extends Error { constructor(o = {}) { super(o.message ?? "Authentication failed"); this.name = "AIError.Authentication"; this._tag = "AI.Error.Authentication"; Object.assign(this, o); } },
-  RateLimit: class extends Error { constructor(o = {}) { super(o.message ?? "Rate limited"); this.name = "AIError.RateLimit"; this._tag = "AI.Error.RateLimit"; Object.assign(this, o); } },
-  QuotaExceeded: class extends Error { constructor(o = {}) { super(o.message ?? "Quota exceeded"); this.name = "AIError.QuotaExceeded"; this._tag = "AI.Error.QuotaExceeded"; Object.assign(this, o); } },
-  ContextOverflow: class extends Error { constructor(o = {}) { super(o.message ?? "Context overflow"); this.name = "AIError.ContextOverflow"; this._tag = "AI.Error.ContextOverflow"; Object.assign(this, o); } },
-  PayloadTooLarge: class extends Error { constructor(o = {}) { super(o.message ?? "Payload too large"); this.name = "AIError.PayloadTooLarge"; this._tag = "AI.Error.PayloadTooLarge"; Object.assign(this, o); } },
-  ContentFilter: class extends Error { constructor(o = {}) { super(o.message ?? "Content filtered"); this.name = "AIError.ContentFilter"; this._tag = "AI.Error.ContentFilter"; Object.assign(this, o); } },
-  InvalidOutput: class extends Error { constructor(o = {}) { super(o.message ?? "Invalid output"); this.name = "AIError.InvalidOutput"; this._tag = "AI.Error.InvalidOutput"; Object.assign(this, o); } },
-  Provider: class extends Error { constructor(o = {}) { super(o.message ?? "Provider error"); this.name = "AIError.Provider"; this._tag = "AI.Error.Provider"; Object.assign(this, o); } },
-  Network: class extends Error { constructor(o = {}) { super(o.message ?? "Network error"); this.name = "AIError.Network"; this._tag = "AI.Error.Network"; Object.assign(this, o); } },
-  Unsupported: class extends Error { constructor(o = {}) { super(o.message ?? "Unsupported"); this.name = "AIError.Unsupported"; this._tag = "AI.Error.Unsupported"; Object.assign(this, o); } },
-});
 
 const API_BASE_URL = "https://www.deepbrid.com/api/v1/ai";
 const ROUTE_ID = "deepbrid-chat";
@@ -521,7 +504,7 @@ function classifyDeepbridError(info) {
   const text = `${info.status ?? ""} ${info.code} ${info.message}`.toLowerCase();
   const retryHint = info.retryAfterMs !== undefined && info.retryAfterMs > 0 ? ` Retry in about ${Math.max(1, Math.round(info.retryAfterMs / 1000))}s.` : "";
   const message = `${info.message} (${info.code}).${retryHint}`;
-  const base = { message, code: info.code, body: undefined };
+  const base = { message, code: info.code };
 
   if (/not[_\s-]?premium|premium|subscription|upgrade|plan|daily[_\s-]?limit|quota/.test(text)) {
     const suffix = /premium|subscription|upgrade|plan/.test(text) ? " Deepbrid AI Chat requires a Premium account." : "";
@@ -588,8 +571,33 @@ function buildMessage(request) {
   return [systemText(request), transcript(request), toolInstructions(tools)].filter((part) => part && part.trim().length > 0).join("\n\n");
 }
 
+const conversationIds = new Map();
+
+function getConversationId(request) {
+  const modelOptions = request?.model?.options ?? {};
+  const explicit =
+    modelOptions.conversation_id ??
+    modelOptions.body?.conversation_id ??
+    modelOptions.http?.body?.conversation_id ??
+    request?.conversation_id ??
+    request?.metadata?.conversation_id;
+  if (explicit !== undefined && explicit !== null && explicit !== "") return explicit;
+
+  const key = request?.metadata?.sessionID ?? request?.metadata?.sessionId ?? request?.sessionID ?? request?.sessionId;
+  if (key && conversationIds.has(String(key))) return conversationIds.get(String(key));
+  return undefined;
+}
+
+function rememberConversationId(request, value) {
+  const id = value?.conversation_id ?? value?.conversation?.id ?? value?.message?.conversation_id;
+  const key = request?.metadata?.sessionID ?? request?.metadata?.sessionId ?? request?.sessionID ?? request?.sessionId;
+  if (!key || id === undefined || id === null || id === "") return;
+  conversationIds.set(String(key), id);
+}
+
 async function doChat(request, context) {
-  const baseURL = request?.model?.options?.baseURL ?? request?.settings?.baseURL ?? API_BASE_URL;
+  const modelOptions = request?.model?.options ?? {};
+  const baseURL = modelOptions.baseURL ?? request?.settings?.baseURL ?? API_BASE_URL;
   const apiKey = context?.apiKey;
   const pendingMedia = collectPendingMedia(request);
   const uploadedFiles = [];
@@ -612,19 +620,23 @@ async function doChat(request, context) {
   const headers = {
     "Content-Type": "application/json",
     ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-    ...(request?.model?.options?.headers ?? {}),
+    ...(modelOptions.headers ?? {}),
   };
+  const conversationId = getConversationId(request);
   const body = {
     message,
     model: request?.model?.id ?? request?.model?.modelID ?? DEFAULT_MODEL,
     stream: false,
     temporary: false,
     use_web: true,
+    ...(conversationId ? { conversation_id: conversationId } : {}),
     ...(uploadedFiles.length > 0 ? { files: uploadedFiles.map((f) => f.id) } : {}),
-    ...(request?.model?.options?.body ?? {}),
+    ...(modelOptions.body ?? modelOptions.http?.body ?? {}),
   };
 
-  const response = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+  const timeoutMs = modelOptions.timeout?.total ?? modelOptions.timeout;
+  const signal = typeof timeoutMs === "number" && timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
+  const response = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
   const raw = await response.text();
 
   if (!response.ok) {
@@ -639,6 +651,7 @@ async function doChat(request, context) {
   const parsed = parseDeepbridResponse(raw);
   if ("error" in parsed) throw new AIError({ reason: parsed.error });
   const value = parsed.value;
+  rememberConversationId(request, value);
   const content = extractContent(value);
   const errorInfo = extractDeepbridError(value, content);
   if (errorInfo) throw new AIError({ reason: classifyDeepbridError(errorInfo) });
@@ -685,14 +698,14 @@ const deepbridApi = {
     let eventsPromise;
     const load = () => {
       if (!eventsPromise) {
-        try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"load-start"}) + "\n"); } catch {}
+        debugLog({ phase: "load-start" });
         eventsPromise = doChat(request, { apiKey: resolveRuntimeApiKey(request, runtime) })
           .then((events) => {
-            try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"load-ok", count: events?.length, types: events?.map(e=>e?.type)}) + "\n"); } catch {}
+            debugLog({ phase: "load-ok", count: events?.length, types: events?.map((e) => e?.type) });
             return events;
           })
           .catch((error) => {
-            try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"load-error", message: String(error?.message || error)}) + "\n"); } catch {}
+            debugLog({ phase: "load-error", message: String(error?.message || error) });
             throw error;
           });
       }
@@ -700,10 +713,10 @@ const deepbridApi = {
     };
 
     const makeAsyncIterator = () => async function* () {
-      try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"iter-start"}) + "\n"); } catch {}
+      debugLog({ phase: "iter-start" });
       const events = await load();
       for (const event of events) yield event;
-      try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"iter-end"}) + "\n"); } catch {}
+      debugLog({ phase: "iter-end" });
     };
 
     const wrap = (obj) => {
@@ -716,7 +729,7 @@ const deepbridApi = {
           if (prop === Symbol.asyncIterator) return makeAsyncIterator();
           if (prop === "pipe") {
             return function (..._fns) {
-              try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"pipe", fnCount: _fns.length, mode:"effect+iter"}) + "\n"); } catch {}
+              debugLog({ phase: "pipe", fnCount: _fns.length, mode: "effect+iter" });
               return wrap(target);
             };
           }
@@ -728,7 +741,7 @@ const deepbridApi = {
     const iterable = { [Symbol.asyncIterator]: makeAsyncIterator() };
     const base = Stream.fromAsyncIterable(iterable);
     const out = wrap(base);
-    try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"run", mode:"effect+iter", hasPipe: typeof out.pipe, hasAsync: typeof out[Symbol.asyncIterator]}) + "\n"); } catch {}
+    debugLog({ phase: "run", mode: "effect+iter", hasPipe: typeof out.pipe, hasAsync: typeof out[Symbol.asyncIterator] });
     return out;
   },
 };
@@ -745,15 +758,39 @@ function resolveRuntimeApiKey(request, runtime) {
   return key;
 }
 
-function buildModel(modelID) {
+function transportOptions(settings = {}) {
+  const out = {};
+  if (settings.headers !== undefined) out.headers = settings.headers;
+  const timeout = {};
+  if (settings.timeout !== undefined) timeout.total = settings.timeout;
+  if (settings.headerTimeout !== undefined) timeout.headers = settings.headerTimeout;
+  if (settings.chunkTimeout !== undefined) timeout.chunk = settings.chunkTimeout;
+  if (Object.keys(timeout).length > 0) out.timeout = timeout;
+  const http = {};
+  if (settings.body !== undefined) http.body = settings.body;
+  if (settings.encoding !== undefined) http.encoding = settings.encoding;
+  if (Object.keys(http).length > 0) out.http = http;
+  if (settings.baseURL !== undefined) out.baseURL = settings.baseURL;
+  if (settings.tls !== undefined) out.tls = settings.tls;
+  if (settings.query !== undefined) out.query = settings.query;
+  return out;
+}
+
+function buildModel(modelID, settings = {}) {
+  const options = transportOptions(settings);
   return {
     kind: "language",
     id: modelID,
     provider: "deepbrid",
     api: { ...deepbridApi },
     auth: { type: "none" },
-    options: undefined,
-    capabilities: undefined,
+    options: Object.keys(options).length > 0 ? options : undefined,
+    capabilities: {
+      tools: { supported: true },
+      vision: { supported: true },
+      reasoning: { supported: false },
+      streaming: { supported: false },
+    },
     compatibility: undefined,
     limits: undefined,
     cost: undefined,
@@ -761,8 +798,8 @@ function buildModel(modelID) {
   };
 }
 
-export function model(modelID) {
-  return buildModel(modelID ?? DEFAULT_MODEL);
+export function model(modelID, settings = {}) {
+  return buildModel(modelID ?? DEFAULT_MODEL, settings);
 }
 
 export const __test = {
@@ -779,4 +816,5 @@ export const __test = {
   classifyDeepbridError,
   extractUsage,
   buildMessage,
+  transportOptions,
 };
