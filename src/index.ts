@@ -738,6 +738,10 @@ async function* doChat(request, context) {
   let stepStarted = false;
   let sawDone = false;
   let doneData = null;
+  let reasoningId = null;
+  let reasoningText = "";
+  let reasoningStarted = false;
+  let reasoningEnded = false;
   const availableToolNames = new Set(flattenTools(request?.tools ?? []).map((tool) => tool?.name).filter((name) => typeof name === "string"));
 
   const ensureStep = function* () {
@@ -750,6 +754,17 @@ async function* doChat(request, context) {
     textStarted = true;
     yield { type: "text-start", id: "text-0" };
   };
+  const ensureReasoningStart = function* () {
+    if (reasoningStarted) return;
+    reasoningStarted = true;
+    reasoningId = reasoningId || `reasoning_${Date.now().toString(36)}`;
+    yield { type: "reasoning-start", id: reasoningId };
+  };
+  const endReasoning = function* () {
+    if (!reasoningStarted || reasoningEnded) return;
+    reasoningEnded = true;
+    yield { type: "reasoning-end", id: reasoningId, ...(reasoningText ? { text: reasoningText } : {}) };
+  };
 
   for await (const evt of parseSSE(response)) {
     let data = null;
@@ -759,11 +774,20 @@ async function* doChat(request, context) {
       rememberConversationId(request, data);
       continue;
     }
-    if (evt.event === "status" || evt.event === "notice" || evt.event === "sources" || evt.event === "thought") {
+    if (evt.event === "status" || evt.event === "notice" || evt.event === "sources") {
+      continue;
+    }
+    if (evt.event === "thought") {
+      for (const e of endReasoning()) yield e;
       continue;
     }
     if (evt.event === "think") {
-      // reasoning summary chunks - ignore for now (provider doesn't expose reasoning stream)
+      const chunk = typeof data?.t === "string" ? data.t : "";
+      if (!chunk) continue;
+      for (const e of ensureStep()) yield e;
+      for (const e of ensureReasoningStart()) yield e;
+      reasoningText += chunk;
+      yield { type: "reasoning-delta", id: reasoningId, text: chunk };
       continue;
     }
     if (evt.event === "error") {
@@ -793,6 +817,7 @@ async function* doChat(request, context) {
       }
       // It's normal text - flush buffer as first delta
       for (const e of ensureStep()) yield e;
+      for (const e of endReasoning()) yield e;
       for (const e of ensureTextStart()) yield e;
       text += buffered;
       yield { type: "text-delta", id: "text-0", text: buffered };
@@ -819,6 +844,7 @@ async function* doChat(request, context) {
   const usage = extractUsage(doneData?.message ?? doneData);
   const toolRequest = findToolRequest(text, availableToolNames);
   if (toolRequest) {
+    for (const e of endReasoning()) yield e;
     if (!stepStarted) yield { type: "step-start", index: 0 };
     yield { type: "tool-call", id: nextToolCallId(), name: toolRequest.name, input: toolRequest.input, providerExecuted: false };
     yield { type: "step-finish", index: 0, reason: "tool-calls", ...(usage ? { usage } : {}) };
@@ -827,6 +853,7 @@ async function* doChat(request, context) {
   }
 
   if (!text.trim()) {
+    for (const e of endReasoning()) yield e;
     if (doneData?.error) {
       const info = extractDeepbridError(doneData.error, doneData?.error?.message ?? "");
       if (info) throw new AIError({ reason: classifyDeepbridError(info) });
@@ -835,6 +862,7 @@ async function* doChat(request, context) {
   }
 
   if (!stepStarted) yield { type: "step-start", index: 0 };
+  for (const e of endReasoning()) yield e;
   if (!textStarted) {
     yield { type: "text-start", id: "text-0" };
     yield { type: "text-delta", id: "text-0", text };
