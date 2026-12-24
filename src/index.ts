@@ -99,6 +99,167 @@ function toolResultToText(part) {
   return truncateText(text, MAX_TOOL_RESULT_CHARS, "tool result");
 }
 
+function extForMediaType(mediaType) {
+  const map = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+    "image/bmp": ".bmp",
+    "image/svg+xml": ".svg",
+    "application/pdf": ".pdf",
+  };
+  return map[String(mediaType || "").toLowerCase()] || "";
+}
+
+function bytesFromBase64(base64) {
+  const clean = String(base64).replace(/^data:[^;]+;base64,/, "").replace(/\s+/g, "");
+  const bin = atob(clean);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function base64FromBytes(bytes) {
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < arr.length; i += chunk) {
+    binary += String.fromCharCode(...arr.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function extractMediaPayload(part) {
+  if (!part || typeof part !== "object") return null;
+
+  // OpenCode / @opencode/ai v2: { type: "media", media: Asset }
+  if (part.type === "media" && part.media) {
+    const media = part.media;
+    const mediaType = String(media.mediaType || media?.source?.mediaType || "application/octet-stream");
+    const name = typeof part.filename === "string" ? part.filename : typeof part.name === "string" ? part.name : undefined;
+
+    if (typeof media.inline === "function") {
+      const inline = media.inline();
+      if (inline?.base64) return { base64: inline.base64, mediaType: inline.mediaType || mediaType, name };
+      if (inline?.dataUrl) return { url: inline.dataUrl, mediaType: inline.mediaType || mediaType, name };
+    }
+
+    const source = media.source;
+    if (source && typeof source === "object") {
+      if (source.type === "base64" && typeof source.data === "string") {
+        return { base64: source.data, mediaType: source.mediaType || mediaType, name };
+      }
+      if (source.type === "bytes" && source.data) {
+        return { base64: base64FromBytes(source.data), mediaType: source.mediaType || mediaType, name };
+      }
+      if (source.type === "url" && typeof source.url === "string") {
+        return { url: source.url, mediaType: source.mediaType || mediaType, name };
+      }
+    }
+
+    // Fallback: plain object with data/url
+    if (typeof media.data === "string") return { base64: media.data, mediaType, name };
+    if (typeof media.url === "string") return { url: media.url, mediaType, name };
+  }
+
+  // Defensive: { type: "file", mediaType, data|url }
+  if (part.type === "file" || part.type === "image") {
+    const mediaType = String(part.mediaType || part.mimeType || part.mime_type || "application/octet-stream");
+    const name = typeof part.filename === "string" ? part.filename : typeof part.name === "string" ? part.name : undefined;
+    const data = part.data ?? part.image ?? part.content;
+    if (typeof data === "string") {
+      if (data.startsWith("data:") || data.startsWith("http://") || data.startsWith("https://")) {
+        return { url: data, mediaType, name };
+      }
+      return { base64: data, mediaType, name };
+    }
+    if (data instanceof Uint8Array) return { base64: base64FromBytes(data), mediaType, name };
+    if (typeof part.url === "string") return { url: part.url, mediaType, name };
+  }
+
+  return null;
+}
+
+function collectPendingMedia(request) {
+  const messages = Array.isArray(request?.messages) ? request.messages : [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg?.role !== "user") continue;
+    const parts = Array.isArray(msg?.content) ? msg.content : [];
+    const out = [];
+    for (const part of parts) {
+      const payload = extractMediaPayload(part);
+      if (payload) out.push(payload);
+    }
+    return out;
+  }
+  return [];
+}
+
+function mediaLabel(payload, index) {
+  const kind = String(payload?.mediaType || "").startsWith("image/") ? "image" : "file";
+  const name = payload?.name || `${kind}${extForMediaType(payload?.mediaType) || ""}` || `${kind}-${index + 1}`;
+  return `[Attached ${kind}: ${name}]`;
+}
+
+async function uploadMediaToDeepbrid(payload, context, baseURL) {
+  let bytes;
+  let mediaType = String(payload.mediaType || "application/octet-stream").toLowerCase();
+  let name = payload.name || `upload${extForMediaType(mediaType) || ""}`;
+
+  if (payload.base64) {
+    bytes = bytesFromBase64(payload.base64);
+  } else if (payload.url) {
+    const url = String(payload.url);
+    if (url.startsWith("data:")) {
+      const m = url.match(/^data:([^;,]+)?(?:;base64)?,(.*)$/i);
+      if (!m) throw new Error("Unsupported data URL");
+      if (m[1]) mediaType = m[1].toLowerCase();
+      bytes = bytesFromBase64(m[2]);
+      if (!payload.name) name = `upload${extForMediaType(mediaType) || ""}`;
+    } else {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`Failed to download attached file: HTTP ${r.status}`);
+      const buf = await r.arrayBuffer();
+      bytes = new Uint8Array(buf);
+      const ct = (r.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (ct) mediaType = ct;
+      if (!payload.name) name = `upload${extForMediaType(mediaType) || ""}`;
+    }
+  } else {
+    throw new Error("Attached file has no data");
+  }
+
+  const form = new FormData();
+  form.append("file", new Blob([bytes], { type: mediaType }), name);
+
+  const endpoint = `${String(baseURL).replace(/\/+$/, "")}/upload`;
+  const headers = { ...(context?.apiKey ? { Authorization: `Bearer ${context.apiKey}` } : {}) };
+  const res = await fetch(endpoint, { method: "POST", headers, body: form });
+  const raw = await res.text();
+
+  let data = null;
+  try { data = JSON.parse(raw); } catch {}
+
+  if (!res.ok) {
+    const info = data ? extractDeepbridError(data, "") : null;
+    if (info) throw classifyDeepbridError(info);
+    const message = data?.message || `Deepbrid upload failed (HTTP ${res.status}).`;
+    throw new AIError.Provider({ message, body: safeBody(raw), problem: "internal" });
+  }
+
+  const file = data?.file ?? data?.data?.file ?? data;
+  const id = file?.id ?? file?.file_id ?? file?.fileId;
+  if (id === undefined || id === null || id === "") {
+    const info = data ? extractDeepbridError(data, "") : null;
+    if (info) throw classifyDeepbridError(info);
+    throw new AIError.InvalidOutput({ message: "Deepbrid upload response did not include a file id.", body: safeBody(raw), route: ROUTE_ID });
+  }
+  return { id, name, mediaType, size: bytes.length };
+}
+
 function messageToText(message, maxChars = MAX_MESSAGE_CHARS) {
   const parts = Array.isArray(message?.content) ? message.content : [];
   const chunks = [];
@@ -114,6 +275,17 @@ function messageToText(message, maxChars = MAX_MESSAGE_CHARS) {
     }
     if (part?.type === "tool-result") {
       chunks.push(["TOOL RESULT", `name=${part?.name ?? ""}`, `id=${part?.id ?? ""}`, toolResultToText(part)].join("\n"));
+      continue;
+    }
+    if (part?.type === "media" || part?.type === "file" || part?.type === "image") {
+      const payload = extractMediaPayload(part);
+      if (payload) {
+        const kind = String(payload.mediaType || "").startsWith("image/") ? "image" : "file";
+        const name = payload.name || `${kind}${extForMediaType(payload.mediaType) || ""}`;
+        chunks.push(`[Attached ${kind}: ${name}]`);
+      } else {
+        chunks.push("[Attached file]");
+      }
     }
   }
   return truncateText(chunks.join("\n"), maxChars, "message");
@@ -413,16 +585,29 @@ function buildMessage(request) {
 }
 
 async function doChat(request, context) {
-  const message = buildMessage(request);
+  const baseURL = request?.model?.options?.baseURL ?? request?.settings?.baseURL ?? API_BASE_URL;
+  const apiKey = context?.apiKey;
+  const pendingMedia = collectPendingMedia(request);
+  const uploadedFiles = [];
+
+  for (const payload of pendingMedia) {
+    const uploaded = await uploadMediaToDeepbrid(payload, { apiKey }, baseURL);
+    uploadedFiles.push(uploaded);
+  }
+
+  let message = buildMessage(request);
+  if (!message.trim() && uploadedFiles.length > 0) {
+    const names = uploadedFiles.map((f) => f.name).join(", ");
+    message = `Please analyze the attached file(s): ${names}`;
+  }
   if (!message.trim()) {
     throw new AIError({ reason: new AIError.InvalidRequest({ message: "Deepbrid request has no messages." }) });
   }
 
-  const baseURL = request?.model?.options?.baseURL ?? request?.settings?.baseURL ?? API_BASE_URL;
   const url = `${String(baseURL).replace(/\/+$/, "")}/chat`;
   const headers = {
     "Content-Type": "application/json",
-    ...(context?.apiKey ? { Authorization: `Bearer ${context.apiKey}` } : {}),
+    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     ...(request?.model?.options?.headers ?? {}),
   };
   const body = {
@@ -431,6 +616,7 @@ async function doChat(request, context) {
     stream: false,
     temporary: false,
     use_web: true,
+    ...(uploadedFiles.length > 0 ? { files: uploadedFiles.map((f) => f.id) } : {}),
     ...(request?.model?.options?.body ?? {}),
   };
 
