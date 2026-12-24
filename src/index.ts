@@ -649,6 +649,24 @@ function shouldBufferAsToolCall(text) {
   return false;
 }
 
+function localTimeZone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; }
+}
+
+async function stopDeepbridConversation(baseURL, apiKey, conversationId) {
+  if (conversationId === undefined || conversationId === null || conversationId === "") return;
+  try {
+    await fetch(`${String(baseURL).replace(/\/+$/, "")}/stop`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      },
+      body: JSON.stringify({ conversation_id: conversationId }),
+    });
+  } catch {}
+}
+
 async function* doChat(request, context) {
   const modelOptions = request?.model?.options ?? {};
   const baseURL = modelOptions.baseURL ?? request?.settings?.baseURL ?? API_BASE_URL;
@@ -677,19 +695,26 @@ async function* doChat(request, context) {
     ...(modelOptions.headers ?? {}),
   };
   const conversationId = getConversationId(request);
+  const tz = localTimeZone();
   const body = {
     message,
     model: request?.model?.id ?? request?.model?.modelID ?? DEFAULT_MODEL,
     stream: true,
     temporary: false,
     use_web: true,
+    ...(tz ? { tz } : {}),
     ...(conversationId ? { conversation_id: conversationId } : {}),
     ...(uploadedFiles.length > 0 ? { files: uploadedFiles.map((f) => f.id) } : {}),
     ...(modelOptions.body ?? modelOptions.http?.body ?? {}),
   };
 
   const timeoutMs = modelOptions.timeout?.total ?? modelOptions.timeout;
-  const signal = typeof timeoutMs === "number" && timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
+  const signals = [
+    typeof timeoutMs === "number" && timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined,
+    context?.signal,
+    request?.signal,
+  ].filter(Boolean);
+  const signal = signals.length === 0 ? undefined : signals.length === 1 ? signals[0] : AbortSignal.any(signals);
   const response = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
   const contentType = (response.headers.get("content-type") || "").toLowerCase();
 
@@ -742,6 +767,8 @@ async function* doChat(request, context) {
   let reasoningText = "";
   let reasoningStarted = false;
   let reasoningEnded = false;
+  let activeConversationId = conversationId;
+  let completed = false;
   const availableToolNames = new Set(flattenTools(request?.tools ?? []).map((tool) => tool?.name).filter((name) => typeof name === "string"));
 
   const ensureStep = function* () {
@@ -766,12 +793,14 @@ async function* doChat(request, context) {
     yield { type: "reasoning-end", id: reasoningId, ...(reasoningText ? { text: reasoningText } : {}) };
   };
 
+  try {
   for await (const evt of parseSSE(response)) {
     let data = null;
     try { data = evt.data ? JSON.parse(evt.data) : null; } catch { data = null; }
 
     if (evt.event === "start") {
       rememberConversationId(request, data);
+      if (data?.conversation_id !== undefined && data?.conversation_id !== null) activeConversationId = data.conversation_id;
       continue;
     }
     if (evt.event === "status" || evt.event === "notice" || evt.event === "sources") {
@@ -827,6 +856,13 @@ async function* doChat(request, context) {
 
     text += chunk;
     yield { type: "text-delta", id: "text-0", text: chunk };
+  }
+  completed = true;
+  } catch (e) {
+    if (activeConversationId) await stopDeepbridConversation(baseURL, apiKey, activeConversationId);
+    throw e;
+  } finally {
+    if (!completed && activeConversationId) await stopDeepbridConversation(baseURL, apiKey, activeConversationId);
   }
 
   // Stream ended
@@ -895,7 +931,7 @@ const deepbridApi = {
       state.started = true;
       (async () => {
         try {
-          for await (const ev of doChat(request, { apiKey: resolveRuntimeApiKey(request, runtime) })) {
+          for await (const ev of doChat(request, { apiKey: resolveRuntimeApiKey(request, runtime), signal: runtime?.signal ?? undefined })) {
             buf.push(ev);
             waiters.splice(0).forEach((w) => w());
           }
