@@ -595,7 +595,61 @@ function rememberConversationId(request, value) {
   conversationIds.set(String(key), id);
 }
 
-async function doChat(request, context) {
+async function* parseSSE(response) {
+  const reader = response.body?.getReader?.();
+  if (!reader) return;
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let eventName = null;
+  let dataLines = [];
+
+  const flush = () => {
+    if (dataLines.length === 0 && eventName === null) return null;
+    const evt = { event: eventName || "message", data: dataLines.join("\n") };
+    eventName = null;
+    dataLines = [];
+    return evt;
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+    let idx;
+    while ((idx = buffer.indexOf("\n")) >= 0) {
+      let line = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 1);
+      if (line.endsWith("\r")) line = line.slice(0, -1);
+      if (line === "") {
+        const evt = flush();
+        if (evt) yield evt;
+        continue;
+      }
+      if (line.startsWith(":")) continue;
+      if (line.startsWith("event:")) { eventName = line.slice(6).trimStart(); continue; }
+      if (line.startsWith("data:")) { dataLines.push(line.slice(5).replace(/^ /, "")); continue; }
+    }
+    if (done) break;
+  }
+  if (buffer.length > 0) {
+    let line = buffer;
+    if (line.endsWith("\r")) line = line.slice(0, -1);
+    if (!line.startsWith(":") && line !== "") {
+      if (line.startsWith("event:")) eventName = line.slice(6).trimStart();
+      else if (line.startsWith("data:")) dataLines.push(line.slice(5).replace(/^ /, ""));
+    }
+  }
+  const evt = flush();
+  if (evt) yield evt;
+}
+
+function shouldBufferAsToolCall(text) {
+  const s = text.trimStart();
+  if (!s) return true;
+  if (s.startsWith("{") || s.startsWith("```")) return true;
+  return false;
+}
+
+async function* doChat(request, context) {
   const modelOptions = request?.model?.options ?? {};
   const baseURL = modelOptions.baseURL ?? request?.settings?.baseURL ?? API_BASE_URL;
   const apiKey = context?.apiKey;
@@ -626,7 +680,7 @@ async function doChat(request, context) {
   const body = {
     message,
     model: request?.model?.id ?? request?.model?.modelID ?? DEFAULT_MODEL,
-    stream: false,
+    stream: true,
     temporary: false,
     use_web: true,
     ...(conversationId ? { conversation_id: conversationId } : {}),
@@ -637,49 +691,157 @@ async function doChat(request, context) {
   const timeoutMs = modelOptions.timeout?.total ?? modelOptions.timeout;
   const signal = typeof timeoutMs === "number" && timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
   const response = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
-  const raw = await response.text();
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
 
-  if (!response.ok) {
-    // Let opencode see HTTP errors as provider errors.
+  if (!response.ok || !contentType.includes("text/event-stream")) {
+    const raw = await response.text();
+    if (!response.ok) {
+      const parsed = parseDeepbridResponse(raw);
+      if ("error" in parsed) throw new AIError({ reason: parsed.error });
+      const info = extractDeepbridError(parsed.value, extractContent(parsed.value));
+      if (info) throw new AIError({ reason: classifyDeepbridError(info) });
+      throw new AIError({ reason: new AIError.Provider({ message: `Deepbrid HTTP ${response.status}: ${truncateText(raw, MAX_ERROR_BODY_CHARS, "response")}`, problem: "internal" }) });
+    }
+    // Non-SSE success (fallback) - parse as JSON
     const parsed = parseDeepbridResponse(raw);
     if ("error" in parsed) throw new AIError({ reason: parsed.error });
-    const info = extractDeepbridError(parsed.value, extractContent(parsed.value));
-    if (info) throw new AIError({ reason: classifyDeepbridError(info) });
-    throw new AIError({ reason: new AIError.Provider({ message: `Deepbrid HTTP ${response.status}: ${truncateText(raw, MAX_ERROR_BODY_CHARS, "response")}`, problem: "internal" }) });
+    const value = parsed.value;
+    rememberConversationId(request, value);
+    const content = extractContent(value);
+    const errorInfo = extractDeepbridError(value, content);
+    if (errorInfo) throw new AIError({ reason: classifyDeepbridError(errorInfo) });
+    if (!content.trim()) {
+      throw new AIError({ reason: new AIError.InvalidOutput({ message: "Deepbrid returned an empty response. The model may be busy, the request may have been filtered, or the conversation may have hit a provider limit.", body: safeBody(value), route: ROUTE_ID }) });
+    }
+    const usage = extractUsage(value);
+    const availableToolNames = new Set(flattenTools(request?.tools ?? []).map((tool) => tool?.name).filter((name) => typeof name === "string"));
+    const toolRequest = findToolRequest(content, availableToolNames);
+    if (toolRequest) {
+      yield { type: "step-start", index: 0 };
+      yield { type: "tool-call", id: nextToolCallId(), name: toolRequest.name, input: toolRequest.input, providerExecuted: false };
+      yield { type: "step-finish", index: 0, reason: "tool-calls", ...(usage ? { usage } : {}) };
+      yield { type: "finish", reason: "tool-calls", ...(usage ? { usage } : {}) };
+      return;
+    }
+    yield { type: "step-start", index: 0 };
+    yield { type: "text-start", id: "text-0" };
+    yield { type: "text-delta", id: "text-0", text: content };
+    yield { type: "text-end", id: "text-0", text: content };
+    yield { type: "step-finish", index: 0, reason: "stop", ...(usage ? { usage } : {}) };
+    yield { type: "finish", reason: "stop", ...(usage ? { usage } : {}) };
+    return;
   }
 
-  const parsed = parseDeepbridResponse(raw);
-  if ("error" in parsed) throw new AIError({ reason: parsed.error });
-  const value = parsed.value;
-  rememberConversationId(request, value);
-  const content = extractContent(value);
-  const errorInfo = extractDeepbridError(value, content);
-  if (errorInfo) throw new AIError({ reason: classifyDeepbridError(errorInfo) });
-  if (!content.trim()) {
-    throw new AIError({ reason: new AIError.InvalidOutput({ message: "Deepbrid returned an empty response. The model may be busy, the request may have been filtered, or the conversation may have hit a provider limit.", body: safeBody(value), route: ROUTE_ID }) });
-  }
-
-  const usage = extractUsage(value);
+  let text = "";
+  let buffered = "";
+  let textStarted = false;
+  let stepStarted = false;
+  let sawDone = false;
+  let doneData = null;
   const availableToolNames = new Set(flattenTools(request?.tools ?? []).map((tool) => tool?.name).filter((name) => typeof name === "string"));
-  const toolRequest = findToolRequest(content, availableToolNames);
 
-  if (toolRequest) {
-    return [
-      { type: "step-start", index: 0 },
-      { type: "tool-call", id: nextToolCallId(), name: toolRequest.name, input: toolRequest.input, providerExecuted: false },
-      { type: "step-finish", index: 0, reason: "tool-calls", ...(usage ? { usage } : {}) },
-      { type: "finish", reason: "tool-calls", ...(usage ? { usage } : {}) },
-    ];
+  const ensureStep = function* () {
+    if (stepStarted) return;
+    stepStarted = true;
+    yield { type: "step-start", index: 0 };
+  };
+  const ensureTextStart = function* () {
+    if (textStarted) return;
+    textStarted = true;
+    yield { type: "text-start", id: "text-0" };
+  };
+
+  for await (const evt of parseSSE(response)) {
+    let data = null;
+    try { data = evt.data ? JSON.parse(evt.data) : null; } catch { data = null; }
+
+    if (evt.event === "start") {
+      rememberConversationId(request, data);
+      continue;
+    }
+    if (evt.event === "status" || evt.event === "notice" || evt.event === "sources" || evt.event === "thought") {
+      continue;
+    }
+    if (evt.event === "think") {
+      // reasoning summary chunks - ignore for now (provider doesn't expose reasoning stream)
+      continue;
+    }
+    if (evt.event === "error") {
+      const info = extractDeepbridError(data, data?.message ?? "");
+      if (info) throw new AIError({ reason: classifyDeepbridError(info) });
+      throw new AIError({ reason: new AIError.Provider({ message: data?.message || "Deepbrid stream error", code: data?.code, problem: "internal" }) });
+    }
+    if (evt.event === "title") {
+      continue;
+    }
+    if (evt.event === "done") {
+      sawDone = true;
+      doneData = data;
+      rememberConversationId(request, data);
+      continue;
+    }
+
+    // default message event: text delta {t: "..."}
+    const chunk = typeof data?.t === "string" ? data.t : "";
+    if (!chunk) continue;
+
+    if (!textStarted) {
+      buffered += chunk;
+      if (shouldBufferAsToolCall(buffered)) {
+        // keep buffering until done (tool calls are small)
+        continue;
+      }
+      // It's normal text - flush buffer as first delta
+      for (const e of ensureStep()) yield e;
+      for (const e of ensureTextStart()) yield e;
+      text += buffered;
+      yield { type: "text-delta", id: "text-0", text: buffered };
+      buffered = "";
+      continue;
+    }
+
+    text += chunk;
+    yield { type: "text-delta", id: "text-0", text: chunk };
   }
 
-  return [
-    { type: "step-start", index: 0 },
-    { type: "text-start", id: "text-0" },
-    { type: "text-delta", id: "text-0", text: content },
-    { type: "text-end", id: "text-0", text: content },
-    { type: "step-finish", index: 0, reason: "stop", ...(usage ? { usage } : {}) },
-    { type: "finish", reason: "stop", ...(usage ? { usage } : {}) },
-  ];
+  // Stream ended
+  if (buffered) {
+    // We buffered because it looked like a tool call; decide now.
+    text += buffered;
+    buffered = "";
+  }
+
+  // If the done payload contains the final message content, prefer it when we got nothing
+  if (!text.trim() && doneData?.message?.content) {
+    text = String(doneData.message.content);
+  }
+
+  const usage = extractUsage(doneData?.message ?? doneData);
+  const toolRequest = findToolRequest(text, availableToolNames);
+  if (toolRequest) {
+    if (!stepStarted) yield { type: "step-start", index: 0 };
+    yield { type: "tool-call", id: nextToolCallId(), name: toolRequest.name, input: toolRequest.input, providerExecuted: false };
+    yield { type: "step-finish", index: 0, reason: "tool-calls", ...(usage ? { usage } : {}) };
+    yield { type: "finish", reason: "tool-calls", ...(usage ? { usage } : {}) };
+    return;
+  }
+
+  if (!text.trim()) {
+    if (doneData?.error) {
+      const info = extractDeepbridError(doneData.error, doneData?.error?.message ?? "");
+      if (info) throw new AIError({ reason: classifyDeepbridError(info) });
+    }
+    throw new AIError({ reason: new AIError.InvalidOutput({ message: "Deepbrid returned an empty response. The model may be busy, the request may have been filtered, or the conversation may have hit a provider limit.", body: safeBody(doneData), route: ROUTE_ID }) });
+  }
+
+  if (!stepStarted) yield { type: "step-start", index: 0 };
+  if (!textStarted) {
+    yield { type: "text-start", id: "text-0" };
+    yield { type: "text-delta", id: "text-0", text };
+  }
+  yield { type: "text-end", id: "text-0", text };
+  yield { type: "step-finish", index: 0, reason: "stop", ...(usage ? { usage } : {}) };
+  yield { type: "finish", reason: "stop", ...(usage ? { usage } : {}) };
 }
 
 const deepbridApi = {
@@ -695,28 +857,45 @@ const deepbridApi = {
   compatibility: undefined,
   with(patch) { return { ...this, ...patch }; },
   run(request, runtime) {
-    let eventsPromise;
-    const load = () => {
-      if (!eventsPromise) {
-        debugLog({ phase: "load-start" });
-        eventsPromise = doChat(request, { apiKey: resolveRuntimeApiKey(request, runtime) })
-          .then((events) => {
-            debugLog({ phase: "load-ok", count: events?.length, types: events?.map((e) => e?.type) });
-            return events;
-          })
-          .catch((error) => {
-            debugLog({ phase: "load-error", message: String(error?.message || error) });
-            throw error;
-          });
-      }
-      return eventsPromise;
+    let state = null;
+    const getState = () => {
+      if (state) return state;
+      debugLog({ phase: "load-start" });
+      const buf = [];
+      const waiters = [];
+      state = { buf, waiters, done: false, err: null, started: false };
+      state.started = true;
+      (async () => {
+        try {
+          for await (const ev of doChat(request, { apiKey: resolveRuntimeApiKey(request, runtime) })) {
+            buf.push(ev);
+            waiters.splice(0).forEach((w) => w());
+          }
+          state.done = true;
+          debugLog({ phase: "load-ok", count: buf.length, types: buf.map((e) => e?.type) });
+        } catch (error) {
+          state.err = error;
+          state.done = true;
+          debugLog({ phase: "load-error", message: String(error?.message || error) });
+        }
+        waiters.splice(0).forEach((w) => w());
+      })();
+      return state;
     };
 
     const makeAsyncIterator = () => async function* () {
+      const s = getState();
       debugLog({ phase: "iter-start" });
-      const events = await load();
-      for (const event of events) yield event;
-      debugLog({ phase: "iter-end" });
+      let i = 0;
+      while (true) {
+        if (i < s.buf.length) { yield s.buf[i++]; continue; }
+        if (s.done) {
+          if (s.err) throw s.err;
+          debugLog({ phase: "iter-end" });
+          return;
+        }
+        await new Promise((resolve) => s.waiters.push(resolve));
+      }
     };
 
     const wrap = (obj) => {
