@@ -185,7 +185,7 @@ function toolInstructions(tools) {
   }).join("\n\n");
   return `\n\nOPEN CODE TOOL CALLING PROTOCOL
 You do not have native function calling in Deepbrid. Use this exact text protocol instead.
-When you need to use a tool, reply with ONLY this JSON object and no Markdown:
+When you need to use a tool, reply with ONLY this JSON object and no Markdown (it must be valid JSON; escape quotes/newlines inside strings):
 {"opencode_tool":{"name":"TOOL_NAME","input":{}}}
 - TOOL_NAME must exactly match one available tool name below.
 - input must be a JSON object matching that tool's inputSchema.
@@ -263,13 +263,39 @@ function normalizeToolRequest(value, availableToolNames) {
   return null;
 }
 
+function extractLooseToolRequest(content, availableToolNames) {
+  const nameMatch = content.match(/"name"\s*:\s*"([^"]+)"/);
+  if (!nameMatch) return null;
+  const name = nameMatch[1];
+  if (!availableToolNames.has(name)) return null;
+
+  // Common case: execute with code field. Be lenient about unescaped quotes.
+  if (name === "execute") {
+    const codeKey = content.match(/"code"\s*:\s*"/);
+    if (codeKey) {
+      const start = content.indexOf(codeKey[0]) + codeKey[0].length;
+      const end = content.lastIndexOf('"}');
+      if (end > start) {
+        const code = content.slice(start, end).replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+        return { name, input: { code } };
+      }
+    }
+  }
+
+  const inputMatch = content.match(/"input"\s*:\s*(\{[\s\S]*\})\s*\}?\s*$/);
+  if (inputMatch) {
+    try { return { name, input: JSON.parse(inputMatch[1]) }; } catch {}
+  }
+  return null;
+}
+
 function findToolRequest(content, availableToolNames) {
   if (!content.trim()) return null;
   for (const value of iterJsonObjects(content)) {
     const request = normalizeToolRequest(value, availableToolNames);
     if (request) return request;
   }
-  return null;
+  return extractLooseToolRequest(content, availableToolNames);
 }
 
 function looksLikeHtml(text) {
