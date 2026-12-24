@@ -12,8 +12,8 @@ OpenCode V2 provider for Deepbrid AI Chat: chat, emulated tool calling, conversa
 Shareable OpenCode V2 provider package for **Deepbrid AI Chat**.
 
 ## Quick start
-The setup will install opencode-unofficial (VsCode extension).
-( It is also available at : .\Deepbrid-OpenCode\visix\sr-web-studio.opencode-unofficial-0.3.25.vsix or https://open-vsx.org/extension/sr-web-studio/opencode-unofficial or https://github.com/srwebstudiobd/opencode-vscode )
+The setup will install opencode-unofficial (VS Code extension).
+(It is also available at: `.\visix\sr-web-studio.opencode-unofficial-0.3.28.vsix` in this repo, or https://open-vsx.org/extension/sr-web-studio/opencode-unofficial, or https://github.com/srwebstudiobd/opencode-vscode)
 
 
 ```powershell

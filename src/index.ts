@@ -1,5 +1,9 @@
 import { appendFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Stream } from "effect";
+
+const DEBUG_LOG = join(tmpdir(), "opencode", "deepbrid-debug.log");
 
 class _AIError extends Error {
   constructor(input) {
@@ -681,14 +685,14 @@ const deepbridApi = {
     let eventsPromise;
     const load = () => {
       if (!eventsPromise) {
-        try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"load-start"}) + "\n"); } catch {}
+        try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"load-start"}) + "\n"); } catch {}
         eventsPromise = doChat(request, { apiKey: resolveRuntimeApiKey(request, runtime) })
           .then((events) => {
-            try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"load-ok", count: events?.length, types: events?.map(e=>e?.type)}) + "\n"); } catch {}
+            try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"load-ok", count: events?.length, types: events?.map(e=>e?.type)}) + "\n"); } catch {}
             return events;
           })
           .catch((error) => {
-            try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"load-error", message: String(error?.message || error)}) + "\n"); } catch {}
+            try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"load-error", message: String(error?.message || error)}) + "\n"); } catch {}
             throw error;
           });
       }
@@ -696,10 +700,10 @@ const deepbridApi = {
     };
 
     const makeAsyncIterator = () => async function* () {
-      try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"iter-start"}) + "\n"); } catch {}
+      try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"iter-start"}) + "\n"); } catch {}
       const events = await load();
       for (const event of events) yield event;
-      try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"iter-end"}) + "\n"); } catch {}
+      try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"iter-end"}) + "\n"); } catch {}
     };
 
     const wrap = (obj) => {
@@ -712,7 +716,7 @@ const deepbridApi = {
           if (prop === Symbol.asyncIterator) return makeAsyncIterator();
           if (prop === "pipe") {
             return function (..._fns) {
-              try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"pipe", fnCount: _fns.length, mode:"effect+iter"}) + "\n"); } catch {}
+              try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"pipe", fnCount: _fns.length, mode:"effect+iter"}) + "\n"); } catch {}
               return wrap(target);
             };
           }
@@ -724,7 +728,7 @@ const deepbridApi = {
     const iterable = { [Symbol.asyncIterator]: makeAsyncIterator() };
     const base = Stream.fromAsyncIterable(iterable);
     const out = wrap(base);
-    try { appendFileSync("C:/Users/l/AppData/Local/Temp/opencode/deepbrid-debug.log", JSON.stringify({phase:"run", mode:"effect+iter", hasPipe: typeof out.pipe, hasAsync: typeof out[Symbol.asyncIterator]}) + "\n"); } catch {}
+    try { appendFileSync(DEBUG_LOG, JSON.stringify({phase:"run", mode:"effect+iter", hasPipe: typeof out.pipe, hasAsync: typeof out[Symbol.asyncIterator]}) + "\n"); } catch {}
     return out;
   },
 };
